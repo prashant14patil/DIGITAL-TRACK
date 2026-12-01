@@ -47,6 +47,17 @@ def make_avatar_router(jobs) -> APIRouter:
             raise HTTPException(409, f"cannot prepare this mesh for the avatar: {e}")
         return _summary(job)
 
+    @r.get("/api/jobs/{job_id}/scan-measurements")
+    def scan_measurements(job_id: str):
+        """Measurements of the RAW scan (body_measurements.json), arranged per avatar region, status unchanged."""
+        from ..experimental.avatar_measurements import scan_measurement_cards
+
+        job = _depth_job(jobs, job_id)
+        try:
+            return scan_measurement_cards(job["run_dir"])
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+
     @r.get("/api/jobs/{job_id}/avatar/{name}")
     def avatar_file(job_id: str, name: str):
         if name not in AVATAR_FILES:

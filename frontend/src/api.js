@@ -53,6 +53,7 @@ export const api = {
   prepareAvatar: (jobId) => fetch(`/api/jobs/${jobId}/avatar`, { method: "POST" }).then(json),
   avatarScans: () => fetch("/api/avatar/scans").then(json),
   avatarFileUrl: (jobId, name) => `/api/jobs/${jobId}/avatar/${name}`,
+  scanMeasurements: (jobId) => fetch(`/api/jobs/${jobId}/scan-measurements`).then(json),
   jobs: () => fetch("/api/jobs").then(json),
   readings: () => fetch("/api/readings").then(json),
   addReading: (r) => send("POST", "/api/readings", r),

@@ -76,7 +76,18 @@ def _write_template_regions(run: Path, mesh, labels, template_only, report) -> d
         elif name.endswith("_leg"):
             pts = pts[(pts[:, 2] >= np.quantile(pts[:, 2], 0.75)) & (pts[:, 2] <= np.quantile(pts[:, 2], 0.95))]  # thigh
         anchors[name] = [float(c) for c in pts.mean(axis=0)]
+    steps = report.get("steps", [])
+    morph = next((s for s in steps if s.get("step") == "torso morph"), {})
+    follows = ["height"]
+    if any(s.get("step", "").startswith("arm ") and s.get("rotated") for s in steps):
+        follows.append("arm angle")
+    if "mode" in morph:
+        follows.append("torso girth (from the chest)" if morph["mode"] == "chest" else "torso girth (per-height profile)")
+    fit_summary = {"follows_scan": follows,
+                   "template_only": ["head", "hands", "feet"] + ([] if "mode" in morph else ["torso girth"]),
+                   "estimated_landmarks": report.get("estimated_landmarks", [])}
     info = {"algorithm": report.get("algorithm"), "status": "template fitted to the scan (display only)",
+            "fit_summary": fit_summary,
             "regions": [{"id": rid, "name": n, "vertex_count": int((ids == rid).sum()), "anchor": anchors.get(n)}
                         for n, rid in ID.items()],
             "colour_encoding": f"vertex red channel = id * {COLOUR_STEP} / 255; green 255 = template detail, not measured",

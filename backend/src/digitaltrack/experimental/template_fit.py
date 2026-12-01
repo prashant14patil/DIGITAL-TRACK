@@ -44,6 +44,7 @@ class TemplateFitParams:
     # waist/hip girth the shirt's volume); "profile": girth at every height from the scan (tight clothing)
     torso_mode: str = "chest"
     girth_smooth_slices: int = 15  # arms/legs/head follow the scan only weakly (ghost arm, merged legs, 1 cm pixels)
+    elbow_bend_deg: float = 8.0  # natural elbow bend kept when the template's bent rest pose is straightened
     max_corr_m: float = 0.08
     normal_dot: float = 0.3
     low_weight: float = 0.08  # face, hands, feet: template shape kept
@@ -221,8 +222,14 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
     report: dict = {"algorithm": ALGORITHM, "params": asdict(p), "template": t["license"], "steps": []}
 
     tm = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(x), o3d.utility.Vector3iVector(tris))
-    ms, mt = measure_body(scan)["landmarks"], measure_body(tm)["landmarks"]
+    ms, mt = dict(measure_body(scan)["landmarks"]), measure_body(tm)["landmarks"]
     keys = ["crotch_z", "neck_z", "head_top_z"]
+    estimated_landmarks = []
+    if ms.get("crotch_z") is None and ms.get("head_top_z") and mt.get("crotch_z") and mt.get("head_top_z"):
+        # legs touching: the scan has no crotch. DISPLAY ONLY: place it at the template's proportion of height.
+        # Measurements that need the crotch stay `unavailable` in body_measurements.json; nothing is measured here.
+        ms["crotch_z"] = mt["crotch_z"] / mt["head_top_z"] * ms["head_top_z"]
+        estimated_landmarks.append("crotch_z")
     if any(ms.get(k) is None or mt.get(k) is None for k in keys):
         raise ValueError(f"landmarks missing (scan {ms}, template {mt})")
     src = np.r_[0.0, [mt[k] for k in keys]]
@@ -230,7 +237,11 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
     zmap = lambda z: np.interp(z, src, dst, left=None, right=None) + np.where(z > src[-1], (z - src[-1]) * dst[-1] / src[-1], 0)  # noqa: E731
     x[:, 2] = zmap(x[:, 2])
     j = {k: np.r_[v[:2], zmap(np.array([v[2]]))[0]] for k, v in j.items()}
-    report["steps"].append({"step": "height map", "template_landmarks": mt, "scan_landmarks": ms})
+    report["steps"].append({"step": "height map", "template_landmarks": mt, "scan_landmarks": ms,
+                            "estimated_landmarks": estimated_landmarks,
+                            **({"note": "crotch not found on the scan (legs touching): placed at the template's "
+                                        "height proportion for display only"} if estimated_landmarks else {})})
+    report["estimated_landmarks"] = estimated_landmarks
 
     # 2. width / depth per height band (centred on each mesh's axis), smoothed over height
     o3d.utility.random.seed(0)
@@ -249,6 +260,30 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
 
     # 3. arms to the scan's arm directions (arm vertices = nearest skeleton bone is an arm bone)
     arm_lab = _region_labels(x, j)
+    # 3a. straighten the elbows: the template rest pose bends the forearm ~56 deg forward, which after lowering the
+    #     arm put the hands ~20 cm in front of the thighs. The capture protocol asks for straight, relaxed arms;
+    #     `elbow_bend_deg` of natural bend is kept.
+    for s in ("l", "r"):
+        sh, el, hand = j.get(f"{s}-shoulder"), j.get(f"{s}-elbow"), j.get(f"{s}-hand")
+        if sh is None or el is None or hand is None:
+            continue
+        up, fo = (el - sh) / np.linalg.norm(el - sh), (hand - el) / np.linalg.norm(hand - el)
+        bend = float(np.degrees(np.arccos(np.clip(up @ fo, -1, 1))))
+        if bend <= p.elbow_bend_deg:
+            continue
+        frac = 1.0 - p.elbow_bend_deg / bend
+        axis_ = np.cross(fo, up)
+        axis_ /= np.linalg.norm(axis_)
+        ang = np.radians(bend) * frac
+        kx = np.array([[0, -axis_[2], axis_[1]], [axis_[2], 0, -axis_[0]], [-axis_[1], axis_[0], 0]])
+        r = np.eye(3) + np.sin(ang) * kx + (1 - np.cos(ang)) * kx @ kx
+        is_arm = arm_lab == (2 if s == "l" else 3)
+        w = np.clip(((x - el) @ up + 0.03) / 0.06, 0, 1) * is_arm  # ramps over 6 cm around the elbow
+        w = w * w * (3 - 2 * w)
+        x = x + w[:, None] * (((x - el) @ r.T + el) - x)
+        j[f"{s}-hand"] = (hand - el) @ r.T + el
+        report["steps"].append({"step": f"elbow {s}", "template_bend_deg": bend,
+                                "kept_bend_deg": float(p.elbow_bend_deg)})
     arm_z = ms.get("arm_separation_z") or dst[2] - 0.3
     wrists = _scan_wrists(sp, dst[1], arm_z, ax_s)
     # symmetric display pose: the mean of both scan arm angles (on the first real scan the two differed by 12 deg
@@ -306,6 +341,11 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
             ct = {x_["name"]: x_["value"] for x_ in measure_body(tm2)["measurements"]}.get("chest_circumference")
             if cs and ct:
                 ratio = np.full_like(ratio, float(np.clip(cs / ct, 0.8, 1.5)))
+                mode_used = "chest"
+            else:
+                mode_used = "profile (chest circumference unavailable on the scan)"
+        else:
+            mode_used = p.torso_mode
         neck_cut = (ms.get("neck_z") or j["neck"][2]) - 0.03
         trunk = (lab0 == 1) & (x[:, 2] < neck_cut)  # never the jaw / chin (their nearest bone can be the spine top)
         ztr = x[trunk, 2]
@@ -326,7 +366,8 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
         disp[other] = (disp[tr_idx[nn]] * wgt[..., None]).sum(1) / np.maximum(wgt.sum(1, keepdims=True), 1e-9)             * np.exp(-(dist[:, :1] / p.blend_m) ** 2)
         disp[x[:, 2] > neck_cut + 0.03] = 0.0  # head untouched by the girth change
         x = x + disp
-        report["steps"].append({"step": "torso morph", "mode": p.torso_mode, "slices": len(common),
+        report["steps"].append({"step": "torso morph", "mode": mode_used, "mode_requested": p.torso_mode,
+                                "slices": len(common),
                                 "girth_ratio_min_max": [float(ratio.min()), float(ratio.max())]})
     else:
         report["steps"].append({"step": "torso morph", "skipped": "too few torso slices on scan and template"})

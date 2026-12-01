@@ -248,7 +248,15 @@ export default function AvatarViewer({ meshUrl, regions, regionColors, view, cal
             <div key={c.key} ref={(e) => (cardRefs.current[c.key] = e)} data-side={c.side}
               className={`callout ${c.side}`} style={{ top: `${22 + 19 * c.slot}%` }}>
               <small>{c.label}</small>
-              <div><strong>{c.value}</strong> <span>{c.unit}</span></div>
+              {c.rows ? (
+                c.rows.length ? c.rows.map((r) => (
+                  <div key={r.name} className={`mrow st-${r.status}`} title={[r.status, ...(r.reasons || [])].join("\n")}>
+                    <span className="mlabel">{r.label}</span>
+                    <strong>{r.value}</strong> <span>{r.value === "–" ? "" : r.unit}</span>
+                    <b className="mstatus">{r.status}</b>
+                  </div>
+                )) : <div className="mrow"><span className="mlabel">not measured on this scan</span></div>
+              ) : <div><strong>{c.value}</strong> <span>{c.unit}</span></div>}
               {c.demo && <em>DEMO</em>}
             </div>
           ))}
@@ -256,7 +264,7 @@ export default function AvatarViewer({ meshUrl, regions, regionColors, view, cal
       )}
       {state === "ready" && hasEstimated && (
         <div className="avatar-est-note">
-          {regions?.status?.startsWith("template") ? "Pale areas: template detail (head, hands, feet), not measured"
+          {regions?.status?.startsWith("template") ? "Display body: template shaped to the scan (see the note above). Pale = template detail. Numbers come from the scan, not this body"
             : "Pale areas: gaps bridged for display (estimated, not measured)"}
         </div>
       )}

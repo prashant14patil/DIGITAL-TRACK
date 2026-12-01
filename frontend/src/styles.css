@@ -339,6 +339,16 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 .callout span { color: #5d6673; font-size: 13px; }
 .callout em { position: absolute; top: 8px; right: 10px; font-style: normal; font-size: 10px; font-weight: 700;
   color: #8a5a00; background: #fbf0d9; padding: 1px 6px; border-radius: 4px; }
+/* scan-measurement rows: value + status, unreliable greyed ("diagnosis only"), unavailable shows a dash */
+.callout .mrow { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+.callout .mrow .mlabel { flex: 0 0 64px; font-size: 12px; }
+.callout .mrow strong { font-size: 18px; }
+.callout .mstatus { margin-left: auto; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  padding: 1px 5px; border-radius: 4px; background: #eef1f4; color: #5d6673; }
+.callout .st-measured .mstatus { background: #e3f4ec; color: #1d6b4a; }
+.callout .st-estimated .mstatus { background: #fbf0d9; color: #8a5a00; }
+.callout .st-unreliable strong { color: #9aa3ad; }
+.callout .st-unreliable .mstatus { background: #fdeeed; color: #b42318; }
 .avatar-foot { position: absolute; bottom: 12px; font-size: 13px; color: #5d6673; }
 .avatar-foot.left { left: 18px; }
 .avatar-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin: 8px 4px 0; }

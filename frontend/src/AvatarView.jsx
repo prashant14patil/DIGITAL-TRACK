@@ -62,8 +62,18 @@ export default function AvatarView() {
     if (j) fetch(fileUrl(j, "regions.json")).then((r) => r.json()).then(setRegions).catch(() => {});
   }, [jobId, jobs]);
 
-  const demo = source !== "mine";
-  const readings = demo ? DEMO_READINGS : mine.readings;
+  // "scan": measurements of the RAW scan (body_measurements.json), only for LiDAR depth jobs
+  const [scanData, setScanData] = useState(null); // { ...cards } | { error }
+  const jobNow = jobs?.find((x) => x.id === jobId);
+  const scanSource = source === "scan";
+  useEffect(() => {
+    setScanData(null);
+    if (!scanSource || !jobNow?._depth) return;
+    api.scanMeasurements(jobNow.id).then(setScanData).catch((e) => setScanData({ error: e.message }));
+  }, [scanSource, jobId, jobs]);
+
+  const demo = source !== "mine" && !scanSource;
+  const readings = scanSource ? [] : demo ? DEMO_READINGS : mine.readings;
   const target = demo ? DEMO_TARGET : mine.target && { ...mine.target, date: "target", segments: null };
   const profile = demo ? DEMO_PROFILE : mine.profile;
   const have = readings.length > 0;
@@ -79,9 +89,12 @@ export default function AvatarView() {
   const base = effMode === "since" ? first : effMode === "target" ? latest : null;
 
   const regionColors = useMemo(() => Object.fromEntries(SEGMENTS.map((s) =>
-    [s.key, blendColor(current?.segments?.[s.key])])), [current]);
+    [s.key, scanSource ? null : blendColor(current?.segments?.[s.key])])), [current, scanSource]);
+  const scanRow = (m) => ({ ...m, unit: "cm", value: m.value_m == null ? "–" : fmt(m.value_m * 100) });
   const callouts = SEGMENTS.map((s) => ({ key: s.key, label: s.label.toUpperCase(), side: s.side, slot: s.slot,
-    value: fmt(current?.segments?.[s.key]?.fat_pct), unit: current?.segments ? "%" : "", demo }));
+    ...(scanSource
+      ? { rows: (scanData?.regions?.[s.key] || []).map(scanRow), demo: false }
+      : { value: fmt(current?.segments?.[s.key]?.fat_pct), unit: current?.segments ? "%" : "", demo }) }));
 
   // replay: animate t from the first to the last reading
   useEffect(() => {
@@ -99,17 +112,30 @@ export default function AvatarView() {
     return () => cancelAnimationFrame(raf.current);
   }, [playing, last]);
 
-  const job = jobs?.find((j) => j.id === jobId);
-  const sinceLabel = `Since ${new Date(`${first.date}T00:00:00`).toLocaleDateString("en-GB", { month: "long" })}`;
+  const job = jobNow;
+  const sinceLabel = first ? `Since ${new Date(`${first.date}T00:00:00`).toLocaleDateString("en-GB", { month: "long" })}` : "Since …";
+  const height = scanData?.height;
 
   return (
     <main className="avatar-page">
       <div className="seg source">
         <button className={demo ? "on" : ""} onClick={() => setSource("demo")}>Demo data</button>
-        <button className={!demo ? "on" : ""} onClick={() => setSource("mine")}>My readings{mine.readings.length ? ` (${mine.readings.length})` : ""}</button>
+        <button className={source === "mine" ? "on" : ""} onClick={() => setSource("mine")}>My readings{mine.readings.length ? ` (${mine.readings.length})` : ""}</button>
+        <button className={scanSource ? "on" : ""} onClick={() => setSource("scan")} disabled={!jobNow?._depth}
+          title={jobNow?._depth ? "measurements of the raw LiDAR scan" : "pick a LiDAR scan below"}>Scan measurements</button>
       </div>
 
-      {demo ? (
+      {scanSource ? (
+        <div className={`banner ${scanData?.scan_status === "measured" ? "" : "warn"}`}>
+          <strong>Measured on the raw scan</strong>, not on the avatar (the avatar is a display template).{" "}
+          {scanData?.error ? <b className="bad">Could not load: {scanData.error}. </b> : null}
+          Each value shows its status: <b>unreliable</b> values are for diagnosis only, not results; <b>unavailable</b>
+          {" "}means no number could be computed. Scale uncertainty: {scanData?.scale_uncertainty || "–"}.
+          {" "}Definitions {scanData?.definition_version || "–"}, algorithm {scanData?.algorithm_version || "–"},
+          {" "}source {scanData?.source_method || "–"}. {scanData?.left_right}
+          {scanData?.unassigned?.length ? ` ${scanData.unassigned.length} limb value(s) could not be given a side.` : ""}
+        </div>
+      ) : demo ? (
         <div className="banner warn">
           <strong>DEMO values</strong>, <b>not measurements of this person</b>. The body is a template fitted to the
           person's scan (display only) and the body-part split is approximate.
@@ -121,7 +147,7 @@ export default function AvatarView() {
         </div>
       )}
 
-      {!demo && <ReadingsPanel data={mine} onChange={loadMine} />}
+      {source === "mine" && <ReadingsPanel data={mine} onChange={loadMine} />}
 
       {jobs && jobs.length === 0 && (
         <p className="muted">No mesh with body regions yet. Create a 3D mesh on the "Capture &amp; meshes" page first.</p>
@@ -130,7 +156,7 @@ export default function AvatarView() {
       {job && (
         <section className="card avatar-card">
           <div className="avatar-top">
-            <div className="seg">
+            <div className="seg" style={scanSource ? { visibility: "hidden" } : undefined}>
               <button className={effMode === "today" ? "on" : ""} onClick={() => setMode("today")}>Today</button>
               <button className={effMode === "since" ? "on" : ""} disabled={!canSince} onClick={() => setMode("since")}
                 title={canSince ? "" : "needs at least two readings"}>{canSince ? sinceLabel : "Since …"}</button>
@@ -153,8 +179,13 @@ export default function AvatarView() {
             <div className={`banner ${job.run_status === "pass" ? "" : "warn"}`}>
               <strong>LiDAR scan · status {job.run_status} · display only, not measured.</strong>{" "}
               {regions?.status?.startsWith("template")
-                ? "Template body fitted to this scan: height, arm pose and overall girth (from the chest) follow the scan; waist/hip shape, head, hands and feet are template. "
-                : ""}
+                ? (regions.fit_summary
+                  ? `Template body fitted to this scan: ${regions.fit_summary.follows_scan.join(", ")} follow the scan; ` +
+                    `${regions.fit_summary.template_only.join(", ")} are template. ` +
+                    (regions.fit_summary.estimated_landmarks?.includes("crotch_z")
+                      ? "The legs touched in this scan, so the crotch height is estimated for display. " : "")
+                  : "Template body fitted to this scan (display only). ")
+                : "This scan could not be fitted with the template body, so its own surface is shown. "}
               {job.run_status !== "pass" && "The scan did not pass every check, so its shape may be distorted. "}
               No size is read from the avatar: measurements come from the raw scan on the Capture & meshes page.
             </div>
@@ -163,6 +194,14 @@ export default function AvatarView() {
             <AvatarViewer meshUrl={fileUrl(job, "mesh_regions.glb")} regions={regions}
               regionColors={regionColors} view={view} callouts={callouts} />
           ) : <div className="avatar-stage" style={{ height: 560 }}><div className="viewer-msg">Loading…</div></div>}
+          {scanSource ? (
+            <div className="avatar-meta">
+              <span title={height ? [height.status, ...(height.reasons || [])].join("\n") : ""}>
+                Height {height?.value_m == null ? "–" : `${fmt(height.value_m * 100)} cm`} · {height?.status || "unavailable"}
+              </span>
+              <span>Scan status: {scanData?.scan_status || "–"} · hover a value for its reasons</span>
+            </div>
+          ) : <>
           <div className="avatar-meta">
             <span>{demo ? "DEMO profile · " : ""}{[profile?.sex, profile?.height_cm && `${profile.height_cm} cm`].filter(Boolean).join(" · ") || (demo ? "" : "no profile entered")}</span>
             <span>{!have ? "no readings yet" : effMode === "target" ? (demo ? "DEMO target" : "Target") : formatDate(current.date)}</span>
@@ -198,6 +237,7 @@ export default function AvatarView() {
               </div>
             )}
           </div>
+          </>}
         </section>
       )}
     </main>
