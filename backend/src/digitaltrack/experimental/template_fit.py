@@ -6,8 +6,8 @@ Decided by the user on 2026-11-27: the Body avatar may show a template body fitt
 Frames: the scan is the avatar display frame (metres, Z up, floor z = 0, subject faces -Y, +X = subject's LEFT).
 The template (experimental/assets/makehuman_base.obj, CC0; Y up, decimetres, faces +Z, +X = character's left) is converted to
 that frame. Steps (all logged):
-  1. heights: piecewise-linear map of the template's height so floor, crotch, neck and head top land on the scan's
-     landmarks (measurement.body on both meshes)
+  1. size: one uniform scale (all axes) from stature; legs and trunk lengthened/shortened by at most 5 % toward the
+     scan's crotch/neck heights (measurement.body on both meshes). No vertical-only stretch (it deformed the body)
   2. width/depth: per height band, the template torso/leg extents are scaled to the scan's (smooth in height)
   3. arms: each template arm is rotated about its shoulder joint to the scan's measured arm direction
   4. surface fit: Laplacian deformation; every template vertex is pulled to its closest scan point (closer than
@@ -45,6 +45,10 @@ class TemplateFitParams:
     torso_mode: str = "chest"
     girth_smooth_slices: int = 15  # arms/legs/head follow the scan only weakly (ghost arm, merged legs, 1 cm pixels)
     elbow_bend_deg: float = 8.0  # natural elbow bend kept when the template's bent rest pose is straightened
+    # pose / morph weights are diffused over the template surface (iterations of neighbour averaging); without it they
+    # stepped at the arm/trunk label border and sheared the armpit, shoulder and hips (2026-12-02)
+    weight_smooth_iters: int = 50
+    segment_adjust: float = 0.05  # max vertical lengthening/shortening of legs and trunk beyond the uniform scale
     max_corr_m: float = 0.08
     normal_dot: float = 0.3
     low_weight: float = 0.08  # face, hands, feet: template shape kept
@@ -53,6 +57,10 @@ class TemplateFitParams:
     # torso_mode "chest", a few cm at the waist are expected and are the shirt, not an error.
     max_rms_m: float = 0.05
     max_p95_m: float = 0.10
+    # deformation gate (user requirement 2026-12-02: the avatar must never show a deformed body). Local shear = spread of
+    # log edge-length change around a vertex vs the template; rigid posing and uniform scaling give 0. The fit is refused
+    # (caller shows the scan surface) if the 99th percentile in any region exceeds this.
+    max_shear_p99: float = 0.12  # all 6 real scans <= 0.086 after the 2026-12-02 fixes; the deformed fits were 0.12-0.27
 
 
 # ---- template ---------------------------------------------------------------------------------------------------
@@ -123,6 +131,40 @@ def _laplacian(n: int, tris: np.ndarray):
     a.data[:] = 1.0
     deg = np.asarray(a.sum(1)).ravel()
     return (diags(np.ones(n)) - diags(1.0 / np.maximum(deg, 1)) @ a).tocsr()
+
+
+def _adjacency_mean(n: int, tris: np.ndarray):
+    """Row-normalised vertex adjacency (mean over mesh neighbours)."""
+    from scipy.sparse import coo_matrix, diags
+
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])
+    e = np.unique(np.sort(e, axis=1), axis=0)
+    a = coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(n, n)).tocsr()
+    a.data[:] = 1.0
+    return (diags(1.0 / np.maximum(np.asarray(a.sum(1)).ravel(), 1)) @ a).tocsr()
+
+
+def _smooth_on_surface(w: np.ndarray, adj, iters: int) -> np.ndarray:
+    """Diffuse a per-vertex weight/displacement along the mesh surface (never across gaps such as hand-to-thigh), so a
+    deformation fades out over the surface instead of stepping at a region-label border."""
+    for _ in range(iters):
+        w = 0.5 * w + 0.5 * (adj @ w)
+    return w
+
+
+def local_shear(x0: np.ndarray, x: np.ndarray, tris: np.ndarray) -> np.ndarray:
+    """Per-vertex shear of a deformed mesh vs its rest shape: standard deviation of log(edge length ratio) over the
+    vertex's edges. 0 for rigid motion and uniform scaling; large where the surface is stretched unevenly."""
+    e = np.unique(np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1), axis=0)
+    r = np.log(np.linalg.norm(x[e[:, 0]] - x[e[:, 1]], axis=1)
+               / np.maximum(np.linalg.norm(x0[e[:, 0]] - x0[e[:, 1]], axis=1), 1e-12))
+    s, s2, c = np.zeros(len(x)), np.zeros(len(x)), np.zeros(len(x))
+    for k in (0, 1):
+        np.add.at(s, e[:, k], r)
+        np.add.at(s2, e[:, k], r * r)
+        np.add.at(c, e[:, k], 1)
+    c = np.maximum(c, 1)
+    return np.sqrt(np.maximum(s2 / c - (s / c) ** 2, 0))
 
 
 def _segment_dist(p, a, b):
@@ -234,11 +276,30 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
         raise ValueError(f"landmarks missing (scan {ms}, template {mt})")
     src = np.r_[0.0, [mt[k] for k in keys]]
     dst = np.r_[0.0, [ms[k] for k in keys]]
-    zmap = lambda z: np.interp(z, src, dst, left=None, right=None) + np.where(z > src[-1], (z - src[-1]) * dst[-1] / src[-1], 0)  # noqa: E731
+    # Proportions (2026-12-02, user: the avatar must never look deformed). Mapping each template segment to the scan's
+    # crotch/neck/head-top heights stretched segments VERTICALLY ONLY (trunk +15 %, legs -7 %, head +24 % on one scan:
+    # long torso, long face, kinked neck), and those landmarks are noisy (same person's crotch 0.79 vs 0.90 m on two
+    # scans). Now: one scale in all three axes from stature (no shear), then each segment may be lengthened or
+    # shortened by at most `segment_adjust` toward the scan's landmarks; the head keeps the uniform scale.
+    s_all = float(dst[3] / src[3])
+    r_leg = float(np.clip(dst[1] / (src[1] * s_all), 1 - p.segment_adjust, 1 + p.segment_adjust))
+    r_trunk = float(np.clip((dst[2] - dst[1]) / ((src[2] - src[1]) * s_all), 1 - p.segment_adjust,
+                            1 + p.segment_adjust))
+    scan_dst = dst.copy()
+    dst = np.r_[0.0, src[1] * s_all * r_leg, 0.0, 0.0]
+    dst[2] = dst[1] + (src[2] - src[1]) * s_all * r_trunk
+    dst[3] = dst[2] + (src[3] - src[2]) * s_all
+    x[:, :2] *= s_all
+    for k in j:
+        j[k][:2] *= s_all
+    zmap = lambda z: np.interp(z, src, dst, left=None, right=None) + np.where(z > src[-1], (z - src[-1]) * s_all, 0)  # noqa: E731
     x[:, 2] = zmap(x[:, 2])
     j = {k: np.r_[v[:2], zmap(np.array([v[2]]))[0]] for k, v in j.items()}
     report["steps"].append({"step": "height map", "template_landmarks": mt, "scan_landmarks": ms,
                             "estimated_landmarks": estimated_landmarks,
+                            "uniform_scale": s_all, "leg_length_adjust": r_leg, "trunk_length_adjust": r_trunk,
+                            "avatar_landmarks_z": dst[1:].tolist(),
+                            "avatar_minus_scan_landmarks_m": (dst - scan_dst)[1:].tolist(),
                             **({"note": "crotch not found on the scan (legs touching): placed at the template's "
                                         "height proportion for display only"} if estimated_landmarks else {})})
     report["estimated_landmarks"] = estimated_landmarks
@@ -260,6 +321,7 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
 
     # 3. arms to the scan's arm directions (arm vertices = nearest skeleton bone is an arm bone)
     arm_lab = _region_labels(x, j)
+    adj = _adjacency_mean(len(x), tris)
     # 3a. straighten the elbows: the template rest pose bends the forearm ~56 deg forward, which after lowering the
     #     arm put the hands ~20 cm in front of the thighs. The capture protocol asks for straight, relaxed arms;
     #     `elbow_bend_deg` of natural bend is kept.
@@ -279,13 +341,13 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
         r = np.eye(3) + np.sin(ang) * kx + (1 - np.cos(ang)) * kx @ kx
         is_arm = arm_lab == (2 if s == "l" else 3)
         w = np.clip(((x - el) @ up + 0.03) / 0.06, 0, 1) * is_arm  # ramps over 6 cm around the elbow
-        w = w * w * (3 - 2 * w)
+        w = _smooth_on_surface(w * w * (3 - 2 * w), adj, p.weight_smooth_iters)
         x = x + w[:, None] * (((x - el) @ r.T + el) - x)
         j[f"{s}-hand"] = (hand - el) @ r.T + el
         report["steps"].append({"step": f"elbow {s}", "template_bend_deg": bend,
                                 "kept_bend_deg": float(p.elbow_bend_deg)})
-    arm_z = ms.get("arm_separation_z") or dst[2] - 0.3
-    wrists = _scan_wrists(sp, dst[1], arm_z, ax_s)
+    arm_z = ms.get("arm_separation_z") or scan_dst[2] - 0.3  # scan heights for scan queries
+    wrists = _scan_wrists(sp, scan_dst[1], arm_z, ax_s)
     # symmetric display pose: the mean of both scan arm angles (on the first real scan the two differed by 12 deg
     # because one arm had ghost surfaces; an asymmetric avatar pose only showed that noise)
     angs = []
@@ -312,7 +374,7 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
         is_arm = arm_lab == (2 if s == "l" else 3)
         # rotation weight ramps from 3 cm to 12 cm beyond the shoulder joint, so the armpit and chest are not dragged
         w = np.clip((sproj - 0.03) / 0.09, 0, 1) * is_arm
-        w = w * w * (3 - 2 * w)  # smoothstep
+        w = _smooth_on_surface(w * w * (3 - 2 * w), adj, p.weight_smooth_iters)  # smoothstep, then along the surface
         rx = (x - sh) @ r.T + sh
         x = x + w[:, None] * (rx - x)
         for k in (f"{s}-elbow", f"{s}-hand"):
@@ -343,10 +405,13 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
                 ratio = np.full_like(ratio, float(np.clip(cs / ct, 0.8, 1.5)))
                 mode_used = "chest"
             else:
-                mode_used = "profile (chest circumference unavailable on the scan)"
+                # one factor still (2026-12-02): the per-height profile swung 1.12-1.32 on a scan with arms against
+                # the torso and bulged the chest; the median of the smoothed profile keeps the shape the template's
+                ratio = np.full_like(ratio, float(np.median(ratio)))
+                mode_used = "one factor: median of the torso profile (chest circumference unavailable on the scan)"
         else:
             mode_used = p.torso_mode
-        neck_cut = (ms.get("neck_z") or j["neck"][2]) - 0.03
+        neck_cut = dst[2] - 0.03  # the avatar's own neck height (template coordinates)
         trunk = (lab0 == 1) & (x[:, 2] < neck_cut)  # never the jaw / chin (their nearest bone can be the spine top)
         ztr = x[trunk, 2]
         r_v = np.interp(ztr, zc, ratio)  # constant beyond the measured range
@@ -355,15 +420,18 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
                         else ax_s for z in ztr])
         disp = np.zeros_like(x)
         disp[trunk, :2] = (x[trunk, :2] - cen) * (r_v[:, None] - 1.0)
-        # neighbouring vertices (neck, shoulders, upper arms, hips, thighs) take the displacement of their nearest
-        # trunk vertex, fading out over `blend_m`, so no step appears at the region borders
-        from scipy.spatial import cKDTree
-
-        tr_idx = np.flatnonzero(trunk)
-        other = np.flatnonzero(~trunk)
-        dist, nn = cKDTree(x[tr_idx]).query(x[other], k=8)
-        wgt = np.exp(-(dist / p.blend_m) ** 2)
-        disp[other] = (disp[tr_idx[nn]] * wgt[..., None]).sum(1) / np.maximum(wgt.sum(1, keepdims=True), 1e-9)             * np.exp(-(dist[:, :1] / p.blend_m) ** 2)
+        # neighbouring vertices (neck, shoulders, upper arms, hips, thighs) take the trunk displacement, carried ALONG
+        # THE SURFACE and fading out over about `blend_m` (a straight-line nearest-trunk blend reached across gaps: hands
+        # hanging beside the hips and the inner upper arms were pushed with the hip/chest wall); then the whole field is
+        # smoothed on the surface so no step remains at the trunk border
+        el_ = np.linalg.norm(x[tris[:, 0]] - x[tris[:, 1]], axis=1).mean()
+        rings = int(np.ceil(2.5 * p.blend_m / el_))
+        decay = float(np.exp(-el_ / p.blend_m))
+        ext = disp.copy()
+        for _ in range(rings):
+            ext = (adj @ ext) * decay
+            ext[trunk] = disp[trunk]
+        disp = _smooth_on_surface(ext, adj, p.weight_smooth_iters)
         disp[x[:, 2] > neck_cut + 0.03] = 0.0  # head untouched by the girth change
         x = x + disp
         report["steps"].append({"step": "torso morph", "mode": mode_used, "mode_requested": p.torso_mode,
@@ -378,7 +446,7 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
     wdet = _detail_weight(x, j, p)
     detail = wdet < 0.99  # face, hands, feet: template detail (shown pale)
     lab_fit = _region_labels(x, j)
-    neck_z = ms.get("neck_z") or j["neck"][2]
+    neck_z = dst[2]  # avatar neck height
     head = (x[:, 2] > neck_z + 0.01) & (np.linalg.norm(x[:, :2] - ax_s, axis=1) < 0.16)
     detail |= head
     wdet[head] = 0.0  # head is pure template (scaled by the height map): the scan head is hair at 1 cm pixels
@@ -430,7 +498,7 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
     labels[head] = 0
     labels[(labels == 0) & ~head] = 1  # below the neck line: trunk
     # display band like the reference's "shorts" (pelvis, crotch - 9 cm .. crotch + 11 cm, trunk and legs only)
-    cz = ms.get("crotch_z") or j["pelvis"][2]
+    cz = dst[1]  # avatar crotch height
     report["pelvis_band"] = ((x[:, 2] > cz - 0.09) & (x[:, 2] < cz + 0.11) & np.isin(labels, [1, 4, 5])).tolist()
     report.update({"deviation_full_weight_m": {"rms": rms, "p95": p95, "max": float(d[full].max())},
                    "template_only_fraction": float(template_only.mean()),
@@ -438,5 +506,14 @@ def fit_template(scan: o3d.geometry.TriangleMesh, p: TemplateFitParams | None = 
                    "regions": {n: int((labels == i).sum()) for i, n in enumerate(REGIONS)}})
     if rms > p.max_rms_m or p95 > p.max_p95_m:
         raise ValueError(f"template fit too far from the scan (RMS {rms * 1000:.1f} mm, P95 {p95 * 1000:.1f} mm)")
+    shear = local_shear(t["vertices"], x, tris)
+    shear_p99 = {n: float(np.percentile(shear[(labels == i) & ~eye], 99)) for i, n in enumerate(REGIONS)
+                 if np.any((labels == i) & ~eye)}
+    report["shear_p99"] = shear_p99
+    report["max_shear_p99"] = p.max_shear_p99
+    worst = max(shear_p99, key=shear_p99.get)
+    if shear_p99[worst] > p.max_shear_p99:
+        raise ValueError(f"template fit deforms the body ({worst} shear P99 {shear_p99[worst]:.3f} > "
+                         f"{p.max_shear_p99}): not shown")
     report["status"] = "fitted"
     return fitted, labels, template_only, report

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from digitaltrack.experimental.template_fit import REGIONS, TEMPLATE, fit_template, load_template
+from digitaltrack.experimental.template_fit import REGIONS, TEMPLATE, TemplateFitParams, fit_template, load_template
 from digitaltrack.synthetic.body_figure import Figure, build
 
 pytestmark = pytest.mark.skipif(not TEMPLATE.is_file(), reason="template asset missing")
@@ -52,3 +52,23 @@ def test_fit_is_refused_when_the_target_is_not_a_person():
     pillar = o3d.geometry.TriangleMesh.create_box(0.6, 0.6, 1.8).translate((-0.3, -0.3, 0.0)).subdivide_midpoint(3)
     with pytest.raises(ValueError):
         fit_template(pillar)
+
+
+def test_local_shear_is_zero_for_rigid_and_uniform_scale_and_positive_for_uneven_stretch():
+    from digitaltrack.experimental.template_fit import local_shear
+
+    t = load_template()
+    x0, tris = t["vertices"], t["triangles"]
+    a = np.radians(30)
+    r = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    assert local_shear(x0, 1.2 * x0 @ r.T + [0.1, 0.2, 0.3], tris).max() < 1e-6
+    assert np.percentile(local_shear(x0, x0 * [1.0, 1.0, 1.3], tris), 99) > 0.05
+
+
+def test_fit_reports_shear_and_refuses_a_deformed_body():
+    target = _scaled_template()
+    _, _, _, rep = fit_template(target)
+    assert max(rep["shear_p99"].values()) <= rep["max_shear_p99"]  # the normal fit passes the deformation gate
+    with pytest.raises(ValueError, match="deforms the body"):
+        # old behaviour (pose/morph weights stepping at region borders) is caught by the gate
+        fit_template(target, TemplateFitParams(weight_smooth_iters=0, max_shear_p99=0.02))
