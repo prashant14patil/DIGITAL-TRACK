@@ -57,3 +57,25 @@ def test_floor_leak_and_halo_removed_body_kept():
     assert out[80:92, 44:84][~body[80:92, 44:84]].mean() < 0.1, st  # floor leak removed
     assert out[30:50, 72].mean() <= 0.1, st  # wall halo removed (threshold = wall P95, so a stray pixel may stay)
     assert st["pixels_out"] < st["pixels_in"] and leak.sum() > 0
+
+
+def test_wall_coloured_shirt_interior_is_never_vetoed():
+    """Second real recording: a white shirt in front of a white wall. Colour matches the wall, depth does not: the
+    wall veto may only trim the outline band, never punch holes inside the depth mask."""
+    rng = np.random.default_rng(0)
+    plate_depth, plate_rgb = _scene(rng)
+    p = RGBMaskParams(work_size=(W * 4, H * 4))
+    bg = build_background([plate_rgb], plate_depth, RGBDView(0, plate_depth, K, None), _floor_frame(), p)
+    depth, rgb = _scene(np.random.default_rng(1))
+    body = np.zeros((H, W), bool)
+    body[20:70, 50:78] = True  # torso, wider than the outline band
+    depth[body] = 2.0
+    rgb4 = np.repeat(np.repeat(body, 4, 0), 4, 1)
+    rgb[rgb4] = plate_rgb[rgb4]  # shirt colour identical to the wall behind it
+    mask = body.copy()
+    mask[30:50, 78] = True  # halo
+    out, st = refine_mask(mask, RGBDView(0, depth, K, None), rgb, _floor_frame(), bg, p)
+    interior = body.copy()
+    interior[:22], interior[68:], interior[:, :52], interior[:, 76:] = False, False, False, False
+    assert out[interior].all(), st  # no holes inside the shirt
+    assert out[30:50, 78].mean() <= 0.1, st  # the outline halo is still trimmed

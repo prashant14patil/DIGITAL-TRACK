@@ -24,7 +24,7 @@ import open3d as o3d
 from scipy import ndimage
 
 DEFINITION_VERSION = "body-provisional-2"  # 2: chest window 2-10 cm below arm separation
-ALGORITHM_VERSION = "body-slices-0.4"  # 0.4: limbs perpendicular to their axes;  # 0.3: crotch = full-depth surface between the legs; 0.2: smoothed perimeter
+ALGORITHM_VERSION = "body-slices-0.5"  # 0.5: touching thighs found as two lobes of one outline (crotch only; no leg value from a merged outline);  # 0.4: limbs perpendicular to their axes;  # 0.3: crotch = full-depth surface between the legs; 0.2: smoothed perimeter
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,10 @@ class BodyParams:
     min_part_fraction: float = 0.03  # parts with fewer points than this share of the slice are ignored
     min_leg_separation_m: float = 0.08
     crotch_depth_ratio: float = 0.6  # surface between the legs must be this deep relative to a leg (see crotch)
+    # touching thighs: one slice outline with two lobes. A pinch (front-back chord) at most this share of the smaller
+    # lobe's depth marks two legs inside one outline (second real scan: pinch 0-9 cm vs 15-20 cm lobes up to 0.6 m)
+    lobe_pinch_ratio: float = 0.6
+    lobe_bin_m: float = 0.01
     closed_area_ratio: float = 0.6  # closed polygon area / part's filled area below this => outline open
     # perimeter of the outline after a Gaussian low-pass along the outline (a tape follows a smooth path; surface
     # noise makes the raw outline zig-zag: synthetic +19 % at 1 mm, +56 % at 2 mm noise). sigma 10 mm: within
@@ -58,6 +62,7 @@ class Part:
     extent: np.ndarray
     label: int
     pts: np.ndarray | None = None  # the part's slice points (x, y)
+    merged: bool = False  # a lobe of an outline that encloses both legs (thighs touching): never measured as a limb
 
 
 @dataclass
@@ -161,8 +166,9 @@ def _section_polygons(tm, z: float):
     return [q for q in path2d.polygons_closed if q is not None and q.is_valid and q.area > 0]
 
 
-def part_circumference(tm, sl: Slice, part: Part, p: BodyParams) -> dict:
-    """Perimeter of the part's largest closed section polygon; `unavailable` if its outline is open."""
+def part_circumference(tm, sl: Slice, part: Part, p: BodyParams, axes=None) -> dict:
+    """Perimeter of the part's largest closed section polygon; `unavailable` if its outline is open.
+    `axes` = (lateral, forward) unit vectors: also return the outline's lateral width and front-back depth."""
     polys = []
     for q in _section_polygons(tm, sl.z):
         rp = np.array(q.representative_point().coords[0])
@@ -180,10 +186,15 @@ def part_circumference(tm, sl: Slice, part: Part, p: BodyParams) -> dict:
     if best.area < p.closed_area_ratio * area:
         return {"value_m": None, "reason": f"largest closed outline covers {best.area / area:.0%} of the part: the "
                                            "outline is open (hole), value not computed"}
-    return {"value_m": smoothed_perimeter(best.exterior.coords, p.contour_sigma_m, p.contour_step_m),
-            "raw_outline_m": float(best.exterior.length),
-            "convex_hull_m": float(best.convex_hull.exterior.length),
-            "area_m2": float(best.area), "closed_polygons_in_part": len(polys)}
+    out = {"value_m": smoothed_perimeter(best.exterior.coords, p.contour_sigma_m, p.contour_step_m),
+           "raw_outline_m": float(best.exterior.length),
+           "convex_hull_m": float(best.convex_hull.exterior.length),
+           "area_m2": float(best.area), "closed_polygons_in_part": len(polys)}
+    if axes is not None:
+        c = np.asarray(best.exterior.coords)[:, :2]
+        out["width_m"] = float(np.ptp(c @ np.asarray(axes[0])))
+        out["depth_m"] = float(np.ptp(c @ np.asarray(axes[1])))
+    return out
 
 
 # ---- landmarks and measurements -----------------------------------------------------------------------------------
@@ -266,12 +277,48 @@ def measure_body(mesh: o3d.geometry.TriangleMesh, p: BodyParams | None = None, *
                             "the arms and are not computed")
 
     # crotch: lowest z above which the legs are no longer two parts separated along the lateral axis (3 slices)
+    fwd_ = np.array([-lat[1], lat[0]])
+
+    def leg_lobes(a: Part) -> tuple[Part, Part] | None:
+        """Two legs inside ONE outline (thighs touching or bridged by LiDAR): front-back depth per lateral bin has two
+        lobes with a pinch between them. Returns the two lobes as parts flagged `merged`."""
+        if a.pts is None or len(a.pts) < 40:
+            return None
+        q = a.pts - axis
+        u, v = q @ lat, q @ fwd_
+        edges = np.arange(u.min(), u.max() + p.lobe_bin_m, p.lobe_bin_m)
+        if len(edges) < 8:
+            return None
+        idx = np.clip(np.digitize(u, edges) - 1, 0, len(edges) - 1)
+        depth = np.array([np.ptp(v[idx == i]) if np.sum(idx == i) >= 4 else 0.0 for i in range(len(edges))])
+        n = len(depth)
+        best = None
+        for i in range(max(2, n // 5), min(n - 2, n - n // 5)):
+            lo, hi = depth[:i].max(), depth[i + 1:].max()
+            r = depth[i] / max(min(lo, hi), 1e-6)
+            if best is None or r < best[0]:
+                best = (r, i)
+        if best is None or best[0] > p.lobe_pinch_ratio:
+            return None
+        cut = edges[best[1]] + 0.5 * p.lobe_bin_m
+        out = []
+        for sel in (u < cut, u >= cut):
+            pp = a.pts[sel]
+            if len(pp) < 10:
+                return None
+            out.append(Part(len(pp), pp.mean(0), np.ptp(pp, 0), a.label, pp, merged=True))
+        if abs((out[0].centroid - out[1].centroid) @ lat) <= p.min_leg_separation_m:
+            return None
+        return out[0], out[1]
+
     def legs_apart(sl: Slice) -> tuple[Part, Part] | None:
         big = [a for a in sl.parts if np.linalg.norm(a.centroid - axis) < 0.25]
         for i, a in enumerate(big):
             for b in big[i + 1:]:
                 if abs((a.centroid - b.centroid) @ lat) > p.min_leg_separation_m:
                     return a, b
+        if big:
+            return leg_lobes(min(big, key=lambda a: np.linalg.norm(a.centroid - axis)))
         return None
 
     # crotch = lowest height at which the surface BETWEEN the legs is as deep (front-back) as the legs themselves:
@@ -284,15 +331,21 @@ def measure_body(mesh: o3d.geometry.TriangleMesh, p: BodyParams | None = None, *
     fwd = np.array([-lat[1], lat[0]])
     crotch_z = None
     low = [sl for sl in slices if 0.2 * top < sl.z < (arm_z or 0.7 * top)]
-    legs, leg_depth, run = None, None, 0
+    legs, leg_depth, run, mid, merged_seen = None, None, 0, None, False
     for k, sl in enumerate(low):
         pair = legs_apart(sl)
         if pair and all(a.pts is not None for a in pair):
             legs = [float((a.centroid - axis) @ lat) for a in pair]
             leg_depth = float(np.mean([np.ptp((a.pts - axis) @ fwd) for a in pair]))
+            if pair[0].merged:
+                # touching thighs: the chord goes through the pinch between the two lobes
+                a_, b_ = sorted(pair, key=lambda x: float((x.centroid - axis) @ lat))
+                mid = 0.5 * (float(((a_.pts - axis) @ lat).max()) + float(((b_.pts - axis) @ lat).min()))
+                merged_seen = True
+            else:
+                mid = 0.5 * (legs[0] + legs[1])
         if legs is None or not leg_depth:
             continue
-        mid = 0.5 * (legs[0] + legs[1])
         # chord of the CLOSED section outline along the front-back line through the midpoint between the legs:
         # loose debris strands are not closed outlines, and the narrow inner-thigh bridge gives a short chord
         c0 = axis + mid * lat
@@ -309,17 +362,26 @@ def measure_body(mesh: o3d.geometry.TriangleMesh, p: BodyParams | None = None, *
         out["flags"].append("legs never appear as two separate parts: crotch not found")
     out["landmarks"]["crotch_z"] = crotch_z
     reasons_crotch = []
+    if crotch_z is not None and merged_seen:
+        reasons_crotch.append("crotch from the pinch between touching thighs (the legs are one outline in the mesh; "
+                              "loose clothing or thighs together): level less certain")
+        out["flags"].append(reasons_crotch[-1])
+    out["landmark_methods"] = {"crotch": None if crotch_z is None else (
+        "pinch between touching thighs" if merged_seen else "separated legs")}
     if crotch_z is not None and not 0.40 <= crotch_z / top <= 0.52:
         reasons_crotch.append(f"crotch at {crotch_z / top:.2f} of the top height is outside 0.40-0.52: the thighs "
                               "probably touch in the mesh, so the crotch level is biased")
         out["flags"].append(reasons_crotch[-1])
 
     def circ_at(sl: Slice, part: Part, name: str, extra_reasons: list[str]):
-        c = part_circumference(tm, sl, part, p)
+        c = part_circumference(tm, sl, part, p, axes=(lat, fwd))
         if c["value_m"] is None:
             return _value(name, None, "unavailable", [c["reason"]], level_z=sl.z)
         return _value(name, c["value_m"], st, base + extra_reasons, level_z=sl.z,
                       convex_hull_m=c["convex_hull_m"], raw_outline_m=c["raw_outline_m"], area_m2=c["area_m2"],
+                      width_m=c["width_m"], depth_m=c["depth_m"],
+                      shape_note="width_m / depth_m: lateral width and front-back depth of the same closed outline "
+                                 "(side-profile depth; same status as the circumference)",
                       note="perimeter of the smoothed section outline (Gaussian, sigma "
                            f"{p.contour_sigma_m * 1000:.0f} mm); raw_outline_m and convex_hull_m are diagnostics")
 
@@ -360,6 +422,17 @@ def measure_body(mesh: o3d.geometry.TriangleMesh, p: BodyParams | None = None, *
              ["waist = smallest torso outline in 35-75 % of crotch..arm-separation"] + reasons_crotch)
         pick(crotch_z, crotch_z + 0.35 * span, "max", "hip_circumference",
              ["hip = largest torso/pelvis outline in 0-35 % of crotch..arm-separation"] + reasons_crotch)
+        # arms hanging close put arm separation far below the armpit; the chest window then reaches the abdomen
+        # (second real scan: chest 1.02 m, waist 0.99 m on a 1.67 m person)
+        mv = {x["name"]: x for x in out["measurements"]}
+        ch, wa = mv.get("chest_circumference"), mv.get("waist_circumference")
+        if ch and wa and ch.get("level_z") is not None and wa.get("level_z") is not None \
+                and abs(ch["level_z"] - wa["level_z"]) < 0.08:
+            why = (f"chest and waist levels are only {abs(ch['level_z'] - wa['level_z']) * 100:.0f} cm apart: arm "
+                   "separation is far below the armpit (arms close to the body), so this 'chest' is not at the "
+                   "anatomical chest")
+            ch["reasons"].append(why)
+            out["flags"].append(why)
     else:
         for n in ("chest_circumference", "waist_circumference", "hip_circumference"):
             out["measurements"].append(_value(n, None, "unavailable", ["crotch or arm separation not found"]))
@@ -387,8 +460,21 @@ def measure_body(mesh: o3d.geometry.TriangleMesh, p: BodyParams | None = None, *
     def at_z(m0, d, z):
         return m0 + d * (z - m0[2]) / d[2]
 
-    def limb_value(name, fit, z, reasons, max_resid=0.02):
+    def legs_merged_at(z: float) -> bool:
+        """True unless the legs at height z (and 1 cm around it) are two SEPARATE slice parts: a leg value from one outline
+        enclosing both legs (touching thighs, loose clothing) would measure two legs as one."""
+        for s_ in slices:
+            if abs(s_.z - z) <= 0.011:
+                pr = legs_apart(s_)
+                if pr is None or pr[0].merged:
+                    return True
+        return False
+
+    def limb_value(name, fit, z, reasons, max_resid=0.02, leg=False):
         m0, d, resid = fit
+        if leg and legs_merged_at(z):
+            return _value(name, None, "unavailable", ["the legs are one outline at this height (thighs touching or "
+                                                      "loose clothing): a value would enclose both legs"], level_z=z)
         if m0 is None:
             return _value(name, None, "unavailable", ["too few separated slices to find the limb axis"])
         if resid > max_resid:
@@ -420,18 +506,20 @@ def measure_body(mesh: o3d.geometry.TriangleMesh, p: BodyParams | None = None, *
         for sgn, tag in ((-1, side_tag[-1]), (1, side_tag[1])):
             fit = fit_axis(legs[sgn])
             out["measurements"].append(limb_value(f"thigh_circumference_{tag}", fit, crotch_z - 0.03,
-                                                  reasons_crotch + [lr, "3 cm below the crotch"]))
+                                                  reasons_crotch + [lr, "3 cm below the crotch"], leg=True))
             m0, d, r_ = fit
             if m0 is not None and r_ <= 0.02:
-                vals = [(z, limb_circumference(tm, at_z(m0, d, z), d, p)) for z in np.arange(0.10 * top, 0.30 * top, 0.01)]
+                vals = [(z, limb_circumference(tm, at_z(m0, d, z), d, p)) for z in np.arange(0.10 * top, 0.30 * top, 0.01)
+                        if not legs_merged_at(z)]
                 vals = [(z, c) for z, c in vals if c["value_m"]]
                 if vals:
                     zb = max(vals, key=lambda zc: zc[1]["value_m"])[0]
                     out["measurements"].append(limb_value(f"calf_circumference_{tag}", fit, zb,
-                                                          [lr, "largest perpendicular leg outline at 10-30 % of height"]))
+                                                          [lr, "largest perpendicular leg outline at 10-30 % of height"],
+                                                          leg=True))
                 else:
                     out["measurements"].append(_value(f"calf_circumference_{tag}", None, "unavailable",
-                                                      ["no closed leg outline at 10-30 % of height"]))
+                                                      ["no closed, separate leg outline at 10-30 % of height"]))
     else:
         out["measurements"].append(_value("thigh_circumference", None, "unavailable", ["crotch not found"]))
     if arm_z is not None:

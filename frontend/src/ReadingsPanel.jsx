@@ -13,6 +13,7 @@ export default function ReadingsPanel({ data, onChange }) {
   const [seg, setSeg] = useState({});
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [imp, setImp] = useState(null);
   const [tg, setTg] = useState({ weight_kg: "", body_fat_pct: "", muscle_kg: "" });
 
   const run = async (fn) => {
@@ -97,7 +98,29 @@ export default function ReadingsPanel({ data, onChange }) {
         </div>
       </details>
 
-      <p className="muted">Tanita file import will be added once a sample export is available.</p>
+      <details open={data.readings.length === 0}>
+        <summary>Upload a Tanita / BCM file (.csv)</summary>
+        <p className="muted">Columns are matched by name (Date, Weight, Body fat, Muscle mass, and optionally right/left
+          arm, trunk, right/left leg fat %). Dates are read as YYYY-MM-DD or DD/MM/YYYY. Rows that cannot be read are listed,
+          never guessed. The file is read in your browser and the readings are stored on this computer.</p>
+        <input type="file" accept=".csv,.tsv,.txt" disabled={busy} onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          run(async () => {
+            const res = await api.importReadings(await file.text());
+            setImp(res);
+          });
+        }} />
+        {imp && (
+          <p className={imp.skipped.length ? "bad" : "muted"}>
+            Added {imp.added} reading(s){imp.duplicates ? `, ${imp.duplicates} already present` : ""}
+            {imp.segments_found ? ", with segment fat" : ", no segment fat columns found"}.
+            {imp.skipped.length > 0 && ` Skipped ${imp.skipped.length}: ` +
+              imp.skipped.slice(0, 5).map((s) => `row ${s.row} (${s.reason})`).join("; ")}
+          </p>
+        )}
+      </details>
     </section>
   );
 }

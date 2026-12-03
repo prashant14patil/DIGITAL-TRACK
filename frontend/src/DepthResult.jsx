@@ -12,6 +12,7 @@ const IMAGES = [
   ["poses.png", "Estimated turn per view"],
   ["slices.png", "Horizontal slices"],
   // RGB-D tracked pipeline (rgbd/tracked.py)
+  ["surface_confidence.png", "Surface confidence from four sides (green observed, yellow low confidence, red unobserved)"],
   ["refined_render.png", "Refined mesh from several sides"],
   ["landmarks.png", "Landmarks and measurement levels (proposed definitions)"],
   ["turn_angle.png", "Estimated body turn over time"],
@@ -54,13 +55,14 @@ function BodyMeasurements({ body }) {
       </p>
       {body.flags?.length > 0 && <ul className="reasons">{body.flags.map((f) => <li key={f}>{f}</li>)}</ul>}
       <table className="measure-table">
-        <thead><tr><th>Measurement</th><th>Value</th><th>Level</th><th>Status</th><th>Why</th></tr></thead>
+        <thead><tr><th>Measurement</th><th>Value</th><th>Level</th><th>Width × depth</th><th>Status</th><th>Why</th></tr></thead>
         <tbody>
           {body.measurements.map((m) => (
             <tr key={m.name}>
               <td>{label(m.name)}</td>
               <td>{m.value != null ? `${(m.value * 100).toFixed(1)} cm` : "–"}</td>
               <td>{m.level_z != null ? `${m.level_z.toFixed(2)} m` : ""}</td>
+              <td>{m.width_m != null ? `${(m.width_m * 100).toFixed(1)} × ${(m.depth_m * 100).toFixed(1)} cm` : ""}</td>
               <td><span className={m.status === "unavailable" ? "bad" : "warn-text"}>{m.status}</span></td>
               <td className="muted">{(m.reasons || []).join("; ")}</td>
             </tr>
@@ -76,15 +78,18 @@ function BodyMeasurements({ body }) {
 function MeshChoice({ job, file, has }) {
   const r = job.result || {};
   const ref = r.refined_mesh;
+  const front = r.surface_confidence?.front_xy;
   const canRefined = has("refined.glb");
+  const canConf = has("confidence.glb");
   const [which, setWhich] = useState(canRefined ? "refined" : "measuring");
   const [refinedFailed, setRefinedFailed] = useState(false);
   return (
     <>
-      {canRefined && (
+      {(canRefined || canConf) && (
         <div className="seg-toggle">
-          <button className={which === "refined" ? "on" : ""} onClick={() => setWhich("refined")}>Refined mesh</button>
+          {canRefined && <button className={which === "refined" ? "on" : ""} onClick={() => setWhich("refined")}>Refined mesh</button>}
           <button className={which === "measuring" ? "on" : ""} onClick={() => setWhich("measuring")}>Measuring mesh (raw)</button>
+          {canConf && <button className={which === "confidence" ? "on" : ""} onClick={() => setWhich("confidence")}>Confidence map</button>}
           {ref && which === "refined" && (
             <span className={ref.status === "accepted" ? "ok-text" : "warn-text"}>
               {ref.status === "accepted" ? "Measurement-eligible: reproduces every value of the measuring mesh"
@@ -98,9 +103,67 @@ function MeshChoice({ job, file, has }) {
         <div className="muted">The refined mesh could not be loaded from this server (it may run older code: restart
           it, or use the server on port 8765). Showing the measuring mesh instead.</div>
       )}
-      {which === "refined" && canRefined && !refinedFailed
-        ? <MeshViewer key="refined" url={file("refined.glb")} polished onError={() => setRefinedFailed(true)} />
-        : <MeshViewer key="measuring" url={file("mesh.glb")} />}
+      {which === "confidence" && (
+        <div className="conf-legend">
+          <span><i style={{ background: "#3cb44b" }} />observed (several views agree)</span>
+          <span><i style={{ background: "#f0be28" }} />low confidence (few views, disagreement, hole rim)</span>
+          <span><i style={{ background: "#dc3232" }} />unobserved (interpolated, not measured)</span>
+        </div>
+      )}
+      {which === "confidence" && canConf
+        ? <MeshViewer key="confidence" url={file("confidence.glb")} vertexColours front={front} />
+        : which === "refined" && canRefined && !refinedFailed
+          ? <MeshViewer key="refined" url={file("refined.glb")} polished front={front} onError={() => setRefinedFailed(true)} />
+          : <MeshViewer key="measuring" url={file("mesh.glb")} front={front} />}
+    </>
+  );
+}
+
+// Surface confidence summary from backend quality/surface_confidence.py: geometry readiness, per-region completeness
+// and multi-angle consistency. Nothing is computed here.
+function SurfaceConfidence({ sc }) {
+  if (!sc?.regions) return null;
+  const pct = (v) => (v == null ? "–" : `${Math.round(100 * v)} %`);
+  const ac = sc.angular_consistency;
+  return (
+    <>
+      <h3>Surface completeness and confidence</h3>
+      <div className={`banner ${sc.measurement_ready ? "ok" : "warn"}`}>
+        <strong>{sc.measurement_ready ? "Geometry complete enough to measure from" : "Not measurement-ready"}</strong>
+        {!sc.measurement_ready && `: ${(sc.measurement_ready_reasons || []).join("; ")}`}. {sc.measurement_ready_note}
+      </div>
+      <table className="measure-table">
+        <thead><tr><th>Region</th><th>Observed</th><th>Low confidence</th><th>Unobserved</th><th>Median views</th></tr></thead>
+        <tbody>
+          {sc.regions.map((g) => (
+            <tr key={g.region}>
+              <td>{g.region.replace(/_/g, " ")}</td>
+              <td>{g.status === "missing" ? <span className="bad">missing</span> : pct(g.observed)}</td>
+              <td>{pct(g.low_confidence)}</td>
+              <td>{pct(g.unobserved)}</td>
+              <td>{g.median_support_views ?? "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {ac && (
+        <>
+          <p className="muted">Multi-angle consistency: median offset of each viewing side's depth from the fused
+            surface (+ = outside). A side that differs from the others shows angular distortion or a moving limb.</p>
+          <table className="measure-table">
+            <thead><tr><th>Seen from</th><th>Views</th><th>Median offset</th><th>Status</th></tr></thead>
+            <tbody>
+              {ac.sectors.map((x) => (
+                <tr key={x.sector}>
+                  <td>{x.sector}</td><td>{x.views}</td>
+                  <td>{x.median_signed_residual_m == null ? "–" : `${(1000 * x.median_signed_residual_m).toFixed(1)} mm`}</td>
+                  <td><span className={x.status === "pass" ? "ok-text" : "warn-text"}>{x.status}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
     </>
   );
 }
@@ -129,6 +192,8 @@ export default function DepthResult({ job }) {
         {has("mesh.obj") && <a className="link" href={file("mesh.obj")} download={`${job.id}_mesh.obj`}>Download mesh (.obj)</a>}
         {has("refined.glb") && <a className="link" href={file("refined.glb")} download={`${job.id}_refined.glb`}>Download refined mesh (.glb)</a>}
         {has("refined.ply") && <a className="link" href={file("refined.ply")} download={`${job.id}_refined.ply`}>Download refined mesh (.ply)</a>}
+        {has("confidence.ply") && <a className="link" href={file("confidence.ply")} download={`${job.id}_confidence.ply`}>Download confidence mesh (.ply)</a>}
+        {has("surface_confidence.json") && <a className="link" href={file("surface_confidence.json")} target="_blank" rel="noreferrer">surface_confidence.json</a>}
         {has("refined_quality.json") && <a className="link" href={file("refined_quality.json")} target="_blank" rel="noreferrer">refined_quality.json</a>}
         {has("report.html") && <a className="link" href={file("report.html")} target="_blank" rel="noreferrer">Full report</a>}
         {has("quality_report.json") && <a className="link" href={file("quality_report.json")} target="_blank" rel="noreferrer">quality_report.json</a>}
@@ -143,6 +208,7 @@ export default function DepthResult({ job }) {
         {r.mesh?.height_extent_m != null && (<><dt>Mesh height extent</dt><dd>{r.mesh.height_extent_m} m (visual check only, not a measurement)</dd></>)}
         {r.mesh?.triangles != null && (<><dt>Mesh</dt><dd>{r.mesh.triangles.toLocaleString()} triangles</dd></>)}
       </dl>
+      <SurfaceConfidence sc={r.surface_confidence} />
       <BodyMeasurements body={r.body_measurements} />
       {r.warnings?.length > 0 && (
         <>

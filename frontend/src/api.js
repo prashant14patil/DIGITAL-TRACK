@@ -57,6 +57,7 @@ export const api = {
   jobs: () => fetch("/api/jobs").then(json),
   readings: () => fetch("/api/readings").then(json),
   addReading: (r) => send("POST", "/api/readings", r),
+  importReadings: (text) => send("POST", "/api/readings/import", { text }),
   deleteReading: (id) => send("DELETE", `/api/readings/${id}`),
   putProfile: (p) => send("PUT", "/api/readings/profile", p),
   putTarget: (t) => send("PUT", "/api/readings/target", t),

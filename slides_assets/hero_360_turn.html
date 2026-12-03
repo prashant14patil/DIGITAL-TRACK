@@ -1,0 +1,168 @@
+﻿<!doctype html>
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;padding:0;background:#0b1424;overflow:hidden}svg{display:block}</style>
+</head><body>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1840" viewBox="0 0 1200 1840">
+  <defs>
+    <radialGradient id="bg" cx="62%" cy="55%" r="75%">
+      <stop offset="0" stop-color="#14304a"/>
+      <stop offset="0.55" stop-color="#0e1d33"/>
+      <stop offset="1" stop-color="#0a1322"/>
+    </radialGradient>
+    <pattern id="dots" width="34" height="34" patternUnits="userSpaceOnUse">
+      <circle cx="17" cy="17" r="1.6" fill="#2fe3c8" opacity="0.10"/>
+    </pattern>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2fe3c8" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#2fe3c8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bodyFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f4766"/>
+      <stop offset="1" stop-color="#112a42"/>
+    </linearGradient>
+    <linearGradient id="phone" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22324a"/>
+      <stop offset="1" stop-color="#121c2c"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="softglow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#2fe3c8"/>
+    </marker>
+
+    <g id="body">
+      <ellipse cx="760" cy="500" rx="62" ry="76"/>
+      <rect x="733" y="560" width="54" height="60" rx="16"/>
+      <path d="M636 638 Q760 592 884 638 L872 800 Q856 880 842 940 L852 1012 L668 1012 L678 940 Q664 880 648 800 Z"/>
+      <rect x="-29" y="0" width="58" height="440" rx="29" transform="translate(658,640) rotate(22)"/>
+      <rect x="-29" y="0" width="58" height="440" rx="29" transform="translate(862,640) rotate(-22)"/>
+      <rect x="-37" y="0" width="74" height="515" rx="35" transform="translate(712,985) rotate(4)"/>
+      <rect x="-37" y="0" width="74" height="515" rx="35" transform="translate(808,985) rotate(-4)"/>
+      <ellipse cx="672" cy="1500" rx="44" ry="17"/>
+      <ellipse cx="848" cy="1500" rx="44" ry="17"/>
+    </g>
+    <clipPath id="bodyClip">
+      <ellipse cx="760" cy="500" rx="62" ry="76"/>
+      <rect x="733" y="560" width="54" height="60" rx="16"/>
+      <path d="M636 638 Q760 592 884 638 L872 800 Q856 880 842 940 L852 1012 L668 1012 L678 940 Q664 880 648 800 Z"/>
+      <rect x="-29" y="0" width="58" height="440" rx="29" transform="translate(658,640) rotate(22)"/>
+      <rect x="-29" y="0" width="58" height="440" rx="29" transform="translate(862,640) rotate(-22)"/>
+      <rect x="-37" y="0" width="74" height="515" rx="35" transform="translate(712,985) rotate(4)"/>
+      <rect x="-37" y="0" width="74" height="515" rx="35" transform="translate(808,985) rotate(-4)"/>
+      <ellipse cx="672" cy="1500" rx="44" ry="17"/>
+      <ellipse cx="848" cy="1500" rx="44" ry="17"/>
+    </clipPath>
+  </defs>
+
+  <!-- background -->
+  <rect width="1200" height="1840" fill="url(#bg)"/>
+  <rect width="1200" height="1840" fill="url(#dots)"/>
+
+  <g transform="translate(0,-130)"><!-- floor ripples -->
+  <g fill="none" stroke="#2fe3c8" stroke-dasharray="2 9" stroke-linecap="round">
+    <ellipse cx="760" cy="1512" rx="560" ry="135" opacity="0.10"/>
+    <ellipse cx="760" cy="1512" rx="440" ry="105" opacity="0.14"/>
+    <ellipse cx="760" cy="1512" rx="340" ry="80" opacity="0.18"/>
+  </g>
+
+  <!-- rotation ring: back half -->
+  <path d="M500 1512 A260 62 0 0 1 1020 1512" fill="none" stroke="#2fe3c8" stroke-width="4" stroke-dasharray="14 12" opacity="0.45"/>
+
+  <!-- LiDAR beam -->
+  <polygon points="268,842 700,400 700,1545" fill="url(#beam)"/>
+  <g stroke="#2fe3c8" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round" opacity="0.55">
+    <line x1="268" y1="842" x2="660" y2="440"/>
+    <line x1="268" y1="842" x2="650" y2="620"/>
+    <line x1="268" y1="842" x2="640" y2="800"/>
+    <line x1="268" y1="842" x2="640" y2="980"/>
+    <line x1="268" y1="842" x2="650" y2="1170"/>
+    <line x1="268" y1="842" x2="660" y2="1350"/>
+    <line x1="268" y1="842" x2="660" y2="1520"/>
+  </g>
+
+  <!-- body glow -->
+  <g fill="#2fe3c8" opacity="0.28" filter="url(#glow)"><use href="#body"/></g>
+  <!-- body fill -->
+  <g fill="url(#bodyFill)"><use href="#body"/></g>
+
+  <!-- scan contours clipped to body -->
+  <g clip-path="url(#bodyClip)" fill="none" stroke="#2fe3c8" stroke-width="2">
+    <g opacity="0.45">
+      <path d="M480 440 Q760 456 1040 440"/><path d="M480 460 Q760 476 1040 460"/>
+      <path d="M480 480 Q760 496 1040 480"/><path d="M480 500 Q760 516 1040 500"/>
+      <path d="M480 520 Q760 536 1040 520"/><path d="M480 540 Q760 556 1040 540"/>
+      <path d="M480 560 Q760 576 1040 560"/><path d="M480 580 Q760 596 1040 580"/>
+      <path d="M480 600 Q760 616 1040 600"/><path d="M480 620 Q760 636 1040 620"/>
+      <path d="M480 640 Q760 656 1040 640"/><path d="M480 660 Q760 676 1040 660"/>
+      <path d="M480 680 Q760 696 1040 680"/><path d="M480 700 Q760 716 1040 700"/>
+      <path d="M480 720 Q760 736 1040 720"/><path d="M480 740 Q760 756 1040 740"/>
+      <path d="M480 760 Q760 776 1040 760"/><path d="M480 780 Q760 796 1040 780"/>
+      <path d="M480 800 Q760 816 1040 800"/><path d="M480 820 Q760 836 1040 820"/>
+      <path d="M480 840 Q760 856 1040 840"/><path d="M480 860 Q760 876 1040 860"/>
+    </g>
+    <g opacity="0.18">
+      <path d="M480 920 Q760 936 1040 920"/><path d="M480 940 Q760 956 1040 940"/>
+      <path d="M480 960 Q760 976 1040 960"/><path d="M480 980 Q760 996 1040 980"/>
+      <path d="M480 1000 Q760 1016 1040 1000"/><path d="M480 1020 Q760 1036 1040 1020"/>
+      <path d="M480 1040 Q760 1056 1040 1040"/><path d="M480 1060 Q760 1076 1040 1060"/>
+      <path d="M480 1080 Q760 1096 1040 1080"/><path d="M480 1100 Q760 1116 1040 1100"/>
+      <path d="M480 1120 Q760 1136 1040 1120"/><path d="M480 1140 Q760 1156 1040 1140"/>
+      <path d="M480 1160 Q760 1176 1040 1160"/><path d="M480 1180 Q760 1196 1040 1180"/>
+      <path d="M480 1200 Q760 1216 1040 1200"/><path d="M480 1220 Q760 1236 1040 1220"/>
+      <path d="M480 1240 Q760 1256 1040 1240"/><path d="M480 1260 Q760 1276 1040 1260"/>
+      <path d="M480 1280 Q760 1296 1040 1280"/><path d="M480 1300 Q760 1316 1040 1300"/>
+      <path d="M480 1320 Q760 1336 1040 1320"/><path d="M480 1340 Q760 1356 1040 1340"/>
+      <path d="M480 1360 Q760 1376 1040 1360"/><path d="M480 1380 Q760 1396 1040 1380"/>
+      <path d="M480 1400 Q760 1416 1040 1400"/><path d="M480 1420 Q760 1436 1040 1420"/>
+      <path d="M480 1440 Q760 1456 1040 1440"/><path d="M480 1460 Q760 1476 1040 1460"/>
+      <path d="M480 1480 Q760 1496 1040 1480"/><path d="M480 1500 Q760 1516 1040 1500"/>
+    </g>
+    <!-- vertical meridians -->
+    <g opacity="0.22">
+      <path d="M700 400 Q690 1000 700 1560"/><path d="M760 400 L760 1560"/><path d="M820 400 Q830 1000 820 1560"/>
+      <path d="M640 600 Q620 1000 640 1560"/><path d="M880 600 Q900 1000 880 1560"/>
+    </g>
+  </g>
+
+  <!-- active scan band -->
+  <g filter="url(#softglow)">
+    <path d="M560 888 Q760 908 960 888" fill="none" stroke="#5ff5dc" stroke-width="4" opacity="0.95"/>
+  </g>
+  <rect x="540" y="862" width="440" height="50" fill="#2fe3c8" opacity="0.06" clip-path="url(#bodyClip)"/>
+
+  <!-- rotation ring: front half with arrow -->
+  <path d="M1020 1512 A260 62 0 0 1 500 1512" fill="none" stroke="#2fe3c8" stroke-width="5" stroke-linecap="round" marker-end="url(#arrow)" filter="url(#softglow)"/>
+
+  <!-- tripod -->
+  <g stroke="#5a6f8c" stroke-width="10" stroke-linecap="round">
+    <line x1="232" y1="950" x2="120" y2="1585"/>
+    <line x1="232" y1="950" x2="344" y2="1585"/>
+    <line x1="232" y1="950" x2="232" y2="1610"/>
+  </g>
+  <line x1="232" y1="930" x2="232" y2="1180" stroke="#7d93b0" stroke-width="16" stroke-linecap="round"/>
+  <rect x="198" y="918" width="68" height="28" rx="8" fill="#7d93b0"/>
+  <line x1="180" y1="1250" x2="284" y2="1250" stroke="#5a6f8c" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- phone (portrait, back facing subject) -->
+  <rect x="182" y="738" width="100" height="186" rx="18" fill="url(#phone)" stroke="#2fe3c8" stroke-width="3"/>
+  <rect x="236" y="752" width="36" height="58" rx="10" fill="#0b1424" stroke="#3b5576" stroke-width="2"/>
+  <circle cx="254" cy="768" r="8" fill="#1a2a40" stroke="#6c86a8" stroke-width="2"/>
+  <circle cx="254" cy="794" r="8" fill="#1a2a40" stroke="#6c86a8" stroke-width="2"/>
+  <circle cx="268" cy="842" r="9" fill="#2fe3c8" filter="url(#softglow)"/>
+
+  <!-- labels -->
+  <g font-family="Segoe UI, Arial, sans-serif" font-weight="700" letter-spacing="6" fill="#2fe3c8">
+    <text x="120" y="690" font-size="30">LiDAR</text>
+    <text x="120" y="726" font-size="22" fill="#8fa5c2" letter-spacing="3" font-weight="400">depth + RGB</text>
+    <text x="760" y="1650" font-size="44" text-anchor="middle">360&#176;</text>
+    <text x="760" y="1692" font-size="22" text-anchor="middle" fill="#8fa5c2" letter-spacing="3" font-weight="400">one slow turn</text>
+  </g>
+</g></svg>
+</body></html>
+
+

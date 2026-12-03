@@ -12,6 +12,10 @@ Two vetoes, both learned from the empty-scene recording (same rig):
   * wall: above `wall_min_height_m`, a depth pixel whose RGB footprint mostly matches the empty-scene image (wall area
     only, where differencing is reliable) is removed. The match threshold is the 95th percentile of the frame's own
     wall difference away from the person (exposure gain corrected), so it adapts to video noise.
+    The wall veto only acts in a band of `wall_veto_band_px` depth pixels at the depth mask's outline, where depth
+    bleeds. Inside the mask the depth itself separates the person from the wall: on the second real recording a white
+    shirt in front of an off-white wall was punched full of holes by an unrestricted colour match (front chest seen by
+    1 of 518 fused views, a 1.4 m hole in the mesh and no chest circumference).
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ class RGBMaskParams:
     wall_min_height_m: float = 0.10
     wall_match_percentile: float = 95.0
     wall_veto_fraction: float = 0.8
+    wall_veto_band_px: int = 2  # depth pixels from the mask outline; interior pixels are never vetoed by colour
 
 
 @dataclass
@@ -104,7 +109,9 @@ def refine_mask(mask: np.ndarray, view: RGBDView, rgb: np.ndarray, floor_from_ca
                        + (2 * np.linalg.norm(labf[..., 1:] - bg.plate_lab[..., 1:], axis=2)) ** 2)
         thr = float(np.percentile(diff[away], p.wall_match_percentile))
         walllike = (diff < thr) & bg.wall_px
-        wall_veto = mask & ~floor_veto & (h >= p.wall_min_height_m) & (down(walllike) > p.wall_veto_fraction)
+        k = 2 * p.wall_veto_band_px + 1
+        band = mask & ~cv2.erode(mask.astype(np.uint8), np.ones((k, k), np.uint8), borderValue=0).astype(bool)
+        wall_veto = band & ~floor_veto & (h >= p.wall_min_height_m) & (down(walllike) > p.wall_veto_fraction)
         stats.update(exposure_gain=gain, wall_threshold=thr)
     out = mask & ~floor_veto & ~wall_veto
     stats.update(wall_veto=int(wall_veto.sum()), pixels_out=int(out.sum()))

@@ -138,3 +138,38 @@ def test_left_right_assignment():
     assert set(t) == {"thigh_circumference_left", "thigh_circumference_right"}, t
     assert abs(t["thigh_circumference_left"] - 2 * np.pi * LEG_R * 1.2) < 0.004
     assert abs(t["thigh_circumference_right"] - 2 * np.pi * LEG_R) < 0.004
+
+
+def _touching_legs_body() -> o3d.geometry.TriangleMesh:
+    """As synthetic_body, but the legs overlap (thighs touching / loose trousers): every leg slice is ONE outline."""
+    m = synthetic_body()
+    v = np.asarray(m.vertices).copy()
+    legs = v[:, 2] < 0.802
+    v[legs, 1] -= np.sign(v[legs, 1]) * 0.035  # leg centres at +-6.5 cm, radius 7 cm: the outlines overlap
+    m.vertices = o3d.utility.Vector3dVector(v)
+    return m
+
+
+def test_touching_thighs_give_crotch_but_no_leg_values():
+    res = measure_body(_touching_legs_body())
+    assert res["landmarks"]["crotch_z"] is not None and 0.78 <= res["landmarks"]["crotch_z"] <= 0.84
+    assert res["landmark_methods"]["crotch"] == "pinch between touching thighs"
+    assert any("touching thighs" in f for f in res["flags"])
+    for name in ("thigh", "calf"):
+        vals = [x for x in res["measurements"] if x["name"].startswith(name)]
+        assert vals and all(x["value"] is None and x["status"] == "unavailable" for x in vals), vals
+    hip = _m(res, "hip_circumference")
+    assert hip["value"] is not None  # torso values still come from the torso part
+    assert any("touching thighs" in r for r in hip["reasons"])
+
+
+def test_separated_legs_keep_their_method(result):
+    assert result["landmark_methods"]["crotch"] == "separated legs"
+    assert all(isinstance(v, (float, int)) or v is None for v in result["landmarks"].values())  # numeric only
+
+
+def test_torso_outline_width_and_depth(result):
+    """Side-profile depth and lateral width of the measured outline (elliptic torso 0.32 x 0.22 m)."""
+    for name in ("chest_circumference", "waist_circumference", "hip_circumference"):
+        m = _m(result, name)
+        assert abs(m["width_m"] - 2 * TORSO_A) < 0.004 and abs(m["depth_m"] - 2 * TORSO_B) < 0.004

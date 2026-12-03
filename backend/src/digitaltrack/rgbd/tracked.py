@@ -43,6 +43,7 @@ from ..reconstruction.tsdf import TSDFParams
 from . import visualize as vis
 from .consistency import ConsistencyParams, cull_mesh, free_space_votes, pixel_residuals
 from .depthfilter import DepthFilterParams, fusion_mask
+from .refine_poses import PoseRefineParams, refine_poses
 from .fuse import fuse_views
 from .rgbmask import RGBMaskParams, build_background, outline_overlay, refine_mask
 from .segment import (SegmentationError, SegmentParams, background_plate, estimate_floor, floor_with_vertical,
@@ -51,7 +52,7 @@ from .stray import imu_gravity_up_camera, iter_rgb_frames, load_stray
 from .track import TrackParams, extract_features, estimate_poses_tracked
 from .views import RGBDView, backproject
 
-PIPELINE_VERSION = "rgbd-tracked-0.1"
+PIPELINE_VERSION = "rgbd-tracked-0.2"  # 0.2: bounded per-view ICP pose refinement, surface confidence map
 
 
 def _default_tsdf() -> TSDFParams:
@@ -76,6 +77,11 @@ class TrackedParams:
     # and the depth halo; only ever removes pixels
     rgb_mask: bool = True
     refine: bool = True  # refined closed mesh + measurement-eligibility gate (reconstruction.refine)
+    # bounded per-view ICP correction of the pose-graph poses before fusion (rgbd.refine_poses); see
+    # docs/architecture.md for the real-data comparison that decided the default
+    pose_refine: bool = False  # tried 2026-12-02: no gain on real data, outlines grew 0.3-1 % (see architecture.md)
+    pose_refine_params: PoseRefineParams = field(default_factory=PoseRefineParams)
+    confidence: bool = True  # per-vertex surface confidence map + region completeness + angular consistency
     rgb_mask_params: RGBMaskParams = field(default_factory=RGBMaskParams)
     max_vertical_disagreement_deg: float = 5.0  # IMU vertical vs fitted floor normal; above => warn, use the floor
     fusion_floor_cut_m: float = 0.03  # floor noise was 7 mm RMS; height is measured from the plane, not the mesh
@@ -108,6 +114,10 @@ def _sha(p: Path) -> str:
     return h.hexdigest()
 
 
+def _rot_deg(m: np.ndarray) -> float:
+    return float(np.degrees(np.arccos(np.clip((np.trace(m[:3, :3]) - 1) / 2, -1.0, 1.0))))
+
+
 def _check(name: str, status: str, value, threshold, message: str) -> dict:
     return {"name": name, "status": status, "value": value, "threshold": threshold, "message": message}
 
@@ -129,9 +139,14 @@ def _fusion_inputs(views, subj_masks, floor_from_cam, p: TrackedParams):
 
 
 def _two_pass(views, masks, subj, cam_from_body, p: TrackedParams, tell=None):
-    """TSDF pass 1 -> cull -> per-view / per-pixel consistency -> TSDF pass 2 -> cull."""
+    """[pose refinement ->] TSDF pass 1 -> cull -> per-view / per-pixel consistency -> TSDF pass 2 -> cull.
+    Returns (mesh, kept view indices, per-view body points, view consistency, log, poses of the kept views)."""
     tell = tell or (lambda s, f: None)
     cp = p.consistency
+    refine_log = None
+    if p.pose_refine:
+        tell("refining poses", 0.0)
+        cam_from_body, refine_log = refine_poses(views, masks, cam_from_body, p.pose_refine_params)
     tell("fusing (pass 1)", 0.0)
     m1, pv1, flog1 = fuse_views(views, masks, cam_from_body, p.tsdf)
     tell("consistency vote", 0.3)
@@ -166,7 +181,9 @@ def _two_pass(views, masks, subj, cam_from_body, p: TrackedParams, tell=None):
                                 "views_dropped": len(views) - len(keep), "pixels_dropped": px_dropped},
            "pass2": {"triangles": len(m2.triangles), "cull": cull2, "views": len(keep),
                      "tsdf_backend": flog2["backend"], "open3d": flog2["open3d"]}}
-    return final, keep, pv2, view_frac, log
+    if refine_log is not None:
+        log["pose_refine"] = refine_log
+    return final, keep, pv2, view_frac, log, t2
 
 
 def _colourise(mesh, thumbs: dict[int, np.ndarray], views_by_pos: dict[int, RGBDView], cam_from_body: dict[int, np.ndarray]):
@@ -509,7 +526,19 @@ def run_tracked(recording: str | Path, background: str | Path, out_root: str | P
     fmasks, fstats = _fusion_inputs(fviews, [subj[k] for k in sel], floor_from_cam, p)
     log["depth_filter"] = {k: int(np.median([s[k] for s in fstats])) for k in fstats[0]}
     fposes = [cam_from_body[k] for k in sel]
-    mesh, keep, pv2, view_frac, flog = _two_pass(fviews, fmasks, [subj[k] for k in sel], fposes, p, tell)
+    mesh, keep, pv2, view_frac, flog, kposes = _two_pass(fviews, fmasks, [subj[k] for k in sel], fposes, p, tell)
+    used_graph_pose = {sel[i]: cam_from_body[sel[i]] for i in keep}
+    for i, t_ in zip(keep, kposes):  # refined poses (identical to the graph poses when refinement is off)
+        cam_from_body[sel[i]] = t_
+    pr = flog.get("pose_refine")
+    if pr is not None:
+        frac = pr["rejected_fraction"]
+        checks.append(_check("pose_refine_rejected_fraction",
+                             "pass" if frac <= p.pose_refine_params.max_rejected_fraction else "warn",
+                             frac, p.pose_refine_params.max_rejected_fraction,
+                             "share of views whose ICP correction exceeded the small-residual bound (they keep the "
+                             f"pose-graph pose); median correction {pr['rot_deg_p50_p95'][0]:.2f} deg, surface shift "
+                             f"p95 {pr['surface_shift_p95_mm_p50_p95'][0]:.1f} mm"))
     from ..measurement.body import trim_floor_rim
 
     mesh, log["floor_rim_trim"] = trim_floor_rim(mesh)  # floor-level fusion residue outside the feet; logged
@@ -545,7 +574,10 @@ def run_tracked(recording: str | Path, background: str | Path, out_root: str | P
     o3d.io.write_point_cloud(str(run_dir / "fused_points.ply"), pcd)
     (run_dir / "poses.json").write_text(json.dumps([
         {"view": k, "frame": frame_of[k], "timestamp_s": views[k].timestamp_s, "yaw_deg": yaw[k],
-         "body_from_floor": body_from_floor[k].tolist(), "used_in_fusion": k in used}
+         "body_from_floor": body_from_floor[k].tolist(), "used_in_fusion": k in used,
+         **({"camera_from_body_fused": cam_from_body[k].tolist(),
+             "refine_correction_deg": _rot_deg(invert(cam_from_body[k]) @ used_graph_pose[k])}
+            if k in used_graph_pose else {})}
         for k in ks], indent=1) + "\n", encoding="utf-8")
 
     # 9. quality
@@ -585,6 +617,12 @@ def run_tracked(recording: str | Path, background: str | Path, out_root: str | P
     q["body_measurements"] = {"file": "body_measurements.json", "status": body["status"], "flags": body["flags"],
                               "landmarks": body["landmarks"],
                               "values": {m_["name"]: m_["value"] for m_ in body["measurements"]}}
+    conf_img = None
+    if p.confidence:
+        tell("surface confidence", 0.0)
+        conf_img = _surface_confidence(run_dir, mesh, [fviews[i] for i in keep], [fmasks[i] for i in keep], kposes,
+                                       pv2, body, cam_right, cam_from_body[ks[0]], q, checks,
+                                       noise_p50_m=log["depth_residual_m"]["p50"])
     # refined (closed, smooth) mesh for display, accepted as measurement-eligible only if it reproduces the values
     if p.refine:
         tell("refined mesh", 0.0)
@@ -615,6 +653,8 @@ def run_tracked(recording: str | Path, background: str | Path, out_root: str | P
                 f_.unlink()
             sub.rmdir()
     images: dict[str, str] = {}
+    if conf_img:
+        images["Surface confidence (green observed, yellow low confidence, red unobserved / not measured)"] = conf_img
     if (run_dir / "refined_render.png").is_file():
         images[f"Refined mesh ({q['refined_mesh']['status']}): closed surface fitted to the measuring mesh"] =             "refined_render.png"
     for n_ in overlays.values():
@@ -628,7 +668,7 @@ def run_tracked(recording: str | Path, background: str | Path, out_root: str | P
         halves = []
         for h_ in (0, 1):
             idx = [i for i, k in enumerate(sel) if k in set(used[h_::2])]
-            mh, _, _, _, _ = _two_pass([fviews[i] for i in idx], [fmasks[i] for i in idx],
+            mh, _, _, _, _, _ = _two_pass([fviews[i] for i in idx], [fmasks[i] for i in idx],
                                        [subj[sel[i]] for i in idx], [fposes[i] for i in idx], p)
             halves.append(mh)
         hd = _hausdorff(*halves)
@@ -685,6 +725,60 @@ def run_tracked(recording: str | Path, background: str | Path, out_root: str | P
     log["outputs"] = {f.name: _sha(f) for f in sorted(run_dir.iterdir()) if f.is_file()}
     (run_dir / "run_log.json").write_text(json.dumps(vis.to_jsonable(log), indent=2) + "\n", encoding="utf-8")
     return TrackedResult(run_dir, status, mesh, q, log)
+
+
+def _surface_confidence(run_dir: Path, mesh, views, masks, poses, view_pts, body: dict, cam_right, first_pose,
+                        q: dict, checks: list, noise_p50_m: float | None = None) -> str | None:
+    """Per-vertex confidence map (mesh_confidence.glb/.ply), region completeness, angular consistency, readiness."""
+    import trimesh
+
+    from ..quality.surface_confidence import CLASSES, COLOURS, ConfidenceParams, surface_confidence
+
+    front = invert(first_pose)[:2, 3]  # camera position in the body frame (origin = rotation centre): the front
+    cls, rep = surface_confidence(mesh, views, masks, poses, landmarks=body["landmarks"],
+                                  lateral_xy=body.get("lateral_axis_xy", [1.0, 0.0]), subject_left_xy=cam_right[:2],
+                                  front_xy=front, view_points_body=view_pts, trunk_profile=body.get("torso_profile"),
+                                  p=ConfidenceParams(noise_relative_m=2 * noise_p50_m if noise_p50_m else None))
+    names = rep.pop("_names")
+    rep.pop("_support")
+    rep.pop("_spread")
+    rep["front_xy"] = [float(front[0]), float(front[1])]
+    pal = np.array([COLOURS[c] for c in CLASSES], np.uint8)
+    rgba = np.concatenate([pal[cls], np.full((len(cls), 1), 255, np.uint8)], 1)
+    tm = trimesh.Trimesh(np.asarray(mesh.vertices), np.asarray(mesh.triangles), vertex_colors=rgba, process=False)
+    (run_dir / "mesh_confidence.glb").write_bytes(tm.export(file_type="glb"))
+    tm.export(run_dir / "mesh_confidence.ply")
+    np.savez_compressed(run_dir / "surface_confidence_vertices.npz", cls=cls, region=names.astype("U16"))
+    (run_dir / "surface_confidence.json").write_text(json.dumps(vis.to_jsonable(rep), indent=2) + "\n",
+                                                     encoding="utf-8")
+    q["surface_confidence"] = {k: rep.get(k) for k in ("overall_area_share", "regions", "measurement_ready",
+                                                        "measurement_ready_reasons", "measurement_ready_note",
+                                                        "angular_consistency", "front_xy")}
+    checks.append(_check("measurement_ready_geometry", "pass" if rep["measurement_ready"] else "warn",
+                         rep["measurement_ready"], True,
+                         "geometry complete and consistent enough to measure from (not a validation): "
+                         + ("; ".join(rep["measurement_ready_reasons"]) or "all region checks pass")))
+    ac = rep.get("angular_consistency")
+    if ac:
+        checks.append(_check("angular_consistency_sectors", "pass" if not ac["biased_sectors"] else "warn",
+                             ac.get("sector_bias_spread_m"), 0.003,
+                             "spread of the median signed depth residual between the 8 viewing sectors (front, sides, "
+                             "back, 45 deg views); biased: " + (", ".join(ac["biased_sectors"]) or "none")))
+    # render: four azimuths, vertex colours = class
+    o3d.utility.random.seed(0)
+    cm = o3d.geometry.TriangleMesh(mesh)
+    cm.vertex_colors = o3d.utility.Vector3dVector(pal[cls] / 255.0)
+    pc = cm.sample_points_uniformly(150000)
+    pts, col = np.asarray(pc.points), (np.round(np.asarray(pc.colors) * 255)).astype(np.uint8)  # RGB
+    tiles = []
+    for az in (0, 90, 180, 270):
+        r = np.radians(az)
+        rot = np.array([[np.cos(r), np.sin(r), 0], [-np.sin(r), np.cos(r), 0], [0, 0, 1]])
+        pp = pts @ rot.T
+        tiles.append(vis._label(vis._project(pp, col.copy(), (0, 2), 1, -1.0, 360, (pp.min(0), pp.max(0)), splat=1),
+                                f"azimuth {az} deg"))
+    cv2.imwrite(str(run_dir / "surface_confidence.png"), np.concatenate(tiles, axis=1))
+    return "surface_confidence.png"
 
 
 def _write_report(run_dir: Path, log: dict, q: dict, images: dict) -> None:

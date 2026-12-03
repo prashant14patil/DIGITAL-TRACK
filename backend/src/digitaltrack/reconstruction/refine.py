@@ -62,8 +62,10 @@ def _agreement(meas: dict, ref: dict, p: RefineParams) -> tuple[list[dict], bool
     # a value above). The crotch level in particular is ill-defined when the thighs merge gradually.
     for k, v in meas.get("landmarks", {}).items():
         w = ref.get("landmarks", {}).get(k)
-        if v is None:
-            continue
+        if v is None or not isinstance(v, (int, float)):
+            continue  # missing, or a descriptive entry (e.g. crotch_method)
+        if not isinstance(w, (int, float)):
+            w = None
         good = w is not None and abs(w - v) <= p.landmark_tol_m
         rows.append({"name": f"landmark {k}", "measuring_m": v, "refined_m": w,
                      "difference_m": None if w is None else w - v, "tolerance_m": p.landmark_tol_m,

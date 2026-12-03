@@ -39,9 +39,10 @@ export default function AvatarView() {
   const [keyOpen, setKeyOpen] = useState(true);
   const [source, setSource] = useState(null); // "demo" | "mine"; null until readings have loaded
   const [mine, setMine] = useState({ profile: {}, target: null, readings: [] });
+  const [mineLoaded, setMineLoaded] = useState(false);
   const loadMine = () => api.readings().then((d) => { setMine(d); return d; });
   useEffect(() => {
-    loadMine().then((d) => setSource((s) => s ?? (d.readings.length ? "mine" : "demo"))).catch(() => setSource("demo"));
+    loadMine().catch(() => {}).finally(() => setMineLoaded(true));
   }, []);
   const raf = useRef(0);
 
@@ -72,7 +73,12 @@ export default function AvatarView() {
     api.scanMeasurements(jobNow.id).then(setScanData).catch((e) => setScanData({ error: e.message }));
   }, [scanSource, jobId, jobs]);
 
-  const demo = source !== "mine" && !scanSource;
+  // Default source: values calculated from the scan; else the person's own readings; demo only if nothing else exists.
+  useEffect(() => {
+    if (source !== null || !mineLoaded || jobs === null) return;
+    setSource(jobs.some((j) => j._depth) ? "scan" : mine.readings.length ? "mine" : "demo");
+  }, [source, mineLoaded, jobs, mine]);
+  const demo = source === "demo";
   const readings = scanSource ? [] : demo ? DEMO_READINGS : mine.readings;
   const target = demo ? DEMO_TARGET : mine.target && { ...mine.target, date: "target", segments: null };
   const profile = demo ? DEMO_PROFILE : mine.profile;
@@ -120,7 +126,7 @@ export default function AvatarView() {
     <main className="avatar-page">
       <div className="seg source">
         <button className={demo ? "on" : ""} onClick={() => setSource("demo")}>Demo data</button>
-        <button className={source === "mine" ? "on" : ""} onClick={() => setSource("mine")}>My readings{mine.readings.length ? ` (${mine.readings.length})` : ""}</button>
+        <button className={source === "mine" ? "on" : ""} onClick={() => setSource("mine")}>BCM data (upload / manual){mine.readings.length ? ` (${mine.readings.length})` : ""}</button>
         <button className={scanSource ? "on" : ""} onClick={() => setSource("scan")} disabled={!jobNow?._depth}
           title={jobNow?._depth ? "measurements of the raw LiDAR scan" : "pick a LiDAR scan below"}>Scan measurements</button>
       </div>

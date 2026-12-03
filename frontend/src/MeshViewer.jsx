@@ -7,12 +7,39 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 // The demo mesh is Z-up (height-normalised); three.js is Y-up, so the model is rotated -90° about X.
 // `polished`: refined mesh look (satin body, soft shadow, platform); vertices flagged estimated in the GLB's green
 // vertex channel are shown pale. The look never changes the geometry.
+// `vertexColours`: show the GLB's own vertex colours unchanged (e.g. the surface confidence map).
+// `front`: the body's front direction [x, y] in the mesh frame (Z-up), for the view presets; default -Y.
 const BODY = new THREE.Color("#a8dcc8");
 const PALE = new THREE.Color("#eef3f1");
 
-export default function MeshViewer({ url, height = 460, polished = false, onError }) {
+// Inspection presets: azimuth (deg, counter-clockwise seen from above) from the body's front, or the top view.
+const PRESETS = [["Front", 0], ["45° left", 45], ["Left", 90], ["Back", 180], ["Right", 270], ["45° right", 315],
+  ["Top", "top"]];
+
+export default function MeshViewer({ url, height = 460, polished = false, vertexColours = false, front, onError }) {
   const mount = useRef(null);
+  const view = useRef(null); // { camera, controls, centre, size }
   const [state, setState] = useState("loading");
+  const fx = front ? front[0] : 0;
+  const fy = front ? front[1] : -1;
+
+  const setView = (az) => {
+    const v = view.current;
+    if (!v) return;
+    const d = v.size.y * 2.4;
+    if (az === "top") {
+      v.camera.position.set(v.centre.x, v.centre.y + d, v.centre.z + 1e-3);
+    } else {
+      const n = Math.hypot(fx, fy) || 1;
+      const a = (az * Math.PI) / 180;
+      const bx = (fx * Math.cos(a) - fy * Math.sin(a)) / n; // body frame (Z-up)
+      const by = (fx * Math.sin(a) + fy * Math.cos(a)) / n;
+      // model rotated -90 deg about X: body (x, y, z) -> three (x, z, -y)
+      v.camera.position.set(v.centre.x + d * bx, v.centre.y + v.size.y * 0.05, v.centre.z - d * by);
+    }
+    v.controls.target.copy(v.centre);
+    v.controls.update();
+  };
 
   useEffect(() => {
     const el = mount.current;
@@ -48,7 +75,11 @@ export default function MeshViewer({ url, height = 460, polished = false, onErro
         model.rotation.x = -Math.PI / 2;
         model.traverse((o) => {
           if (!o.isMesh) return;
-          if (polished) {
+          if (vertexColours) {
+            if (!o.geometry.getAttribute("normal")) o.geometry.computeVertexNormals();
+            o.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.0,
+              side: THREE.DoubleSide });
+          } else if (polished) {
             const g = o.geometry;
             const src = g.getAttribute("color");
             const n = g.getAttribute("position").count;
@@ -74,6 +105,7 @@ export default function MeshViewer({ url, height = 460, polished = false, onErro
         controls.target.copy(centre);
         camera.position.set(centre.x, centre.y + size.y * 0.1, centre.z + size.y * 2.4);
         controls.update();
+        view.current = { camera, controls, centre, size };
         if (polished) {
           sun.castShadow = true;
           sun.shadow.mapSize.set(2048, 2048);
@@ -126,7 +158,7 @@ export default function MeshViewer({ url, height = 460, polished = false, onErro
       renderer.dispose();
       el.removeChild(renderer.domElement);
     };
-  }, [url, height, polished]);
+  }, [url, height, polished, vertexColours]);
 
   return (
     <div className="viewer">
@@ -134,6 +166,11 @@ export default function MeshViewer({ url, height = 460, polished = false, onErro
       {state === "loading" && <div className="viewer-msg">Loading mesh…</div>}
       {state === "error" && <div className="viewer-msg bad">Could not load the mesh.</div>}
       {state === "ready" && <div className="viewer-hint">Drag to rotate · scroll to zoom · right-drag to pan</div>}
+      {state === "ready" && (
+        <div className="viewer-presets">
+          {PRESETS.map(([label, az]) => <button key={label} onClick={() => setView(az)}>{label}</button>)}
+        </div>
+      )}
     </div>
   );
 }

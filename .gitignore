@@ -84,3 +84,5 @@ frontend/dist/
 .graphify/
 
 demo_input
+# presentation images derived from real recordings (a real person, blurred): never commit
+presentation_images/

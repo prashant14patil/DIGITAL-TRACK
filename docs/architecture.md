@@ -105,6 +105,26 @@ Outputs: `refined_mesh.ply/.glb` + `refined_quality.json` (gate), `fused_mesh.pl
 includes a split-half check (interleaved halves fused separately). All measurements are `unreliable` until the
 validation stages in CLAUDE.md are done on this rig.
 
+## Detail and completeness audit (2026-12-02, pipeline `rgbd-tracked-0.2`)
+
+Audit of the two real person recordings (11-25: 112 s, loose shirt; 12-01: 61 s, white shirt, jeans) against the
+goal "preserve every recoverable contour". Measured causes, what changed, and what remains:
+
+| Finding (measured) | Change | Result |
+|---|---|---|
+| 12-01: a 1.4 m hole on the front chest; no closed trunk outline from 1.00 to 1.30 m, so no chest value. The chest was seen with confidence-2 depth by 130 views, but only 47 % of those pixels were in the subject mask: the RGB **wall veto** removed shirt pixels whose colour matched the off-white wall, regardless of depth (1 of 518 fused views covered the patch) | `rgbd/rgbmask.py`: the wall veto acts only in a 2-depth-pixel band at the mask outline (where depth bleeds); inside the mask depth separates person and wall. Test with a wall-coloured shirt | holes 181 -> 142, open boundary 18.3 -> 15.8 m, chest hole gone, trunk slices with a closed outline 0 % -> 98 % in that band, chest / waist / hip computed. Split-half P95 unchanged (2.9 mm) |
+| 12-01: legs one outline at every height (thighs together), so no crotch, so no waist/hip | `measurement/body.py` 0.5: two lobes with a pinch inside one outline; crotch chord through the pinch; flagged | crotch 0.64 m (flagged: 0.38 of height); thigh/calf stay `unavailable` (a merged outline gave 0.93 m "thigh" before the strict rule) |
+| Residual blur between views: is it rigid pose error? | `rgbd/refine_poses.py`: bounded per-view point-to-plane ICP against the other views' raw points (gauge fixed, Tukey kernel, bounds 3 deg / 2 cm, rejected views keep the graph pose). v0.1 aligned to the TSDF mesh and inflated a synthetic box every round (outward TSDF bias); fixed in 0.2 | real 12-01 data: median correction 0.20 deg / 1.9 mm, split-half P95 2.95 -> 3.31 mm (worse), depth residual unchanged, perimeters +2..+10 mm. **Off by default** (`TrackedParams.pose_refine`): the pose graph is already at ~0.2 deg; the remaining scatter is non-rigid (breathing, clothing, arm motion) and sensor noise |
+| No per-surface statement of what was actually seen | `quality/surface_confidence.py`: per-vertex support / agreement / hole-rim class (green observed, yellow low confidence, red unobserved or estimated), per-region completeness (head, trunk, arms, hands, legs, feet), multi-angle consistency (signed residual per viewing sector of 45 deg: front, sides, back and the 45 deg views), geometry `measurement_ready` verdict | `mesh_confidence.glb/.ply`, `surface_confidence.json/.png`, two quality checks; web: "Confidence map" toggle, region table, viewer presets front / back / left / right / 45 deg / top |
+| Side-profile shape not reported | chest / waist / hip also carry the outline's lateral width and front-back depth | shown in the measurement table |
+
+Limits that remain (sensor or capture, not software): the body is ~4,000 depth pixels per view (256x192 at ~2 m,
+~10 mm per pixel), so fingers, and hands as a whole, are 1-2 pixels wide; forearms/hands are the largest holes
+because the arms moved during the turn; foot soles (on the floor) and the head top (above the camera line of sight)
+are never observed and stay open (no hole filling); touching thighs cannot be separated, so thigh/calf are
+`unavailable` until the subject stands with thighs apart; loose clothing is measured as the clothing surface. No
+accuracy is claimed: no known-size reference and no tape comparison exist for these recordings.
+
 ## Open3D note
 
 The legacy `ScalableTSDFVolume` returned an **empty mesh for every input** (even a flat plane) in

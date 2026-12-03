@@ -17,7 +17,7 @@ circumferences, volume. These need explicit anatomical definitions reviewed befo
 Every output carries units (metres), definition version, algorithm version, source (`measured`),
 and quality status.
 
-## `body-provisional-2` (algorithm `body-slices-0.2`, `measurement/body.py`) — PROPOSED, awaiting review
+## `body-provisional-2` (algorithm `body-slices-0.5`, `measurement/body.py`) — PROPOSED, awaiting review
 
 Changes from `body-provisional-1` (do not compare across versions): chest window is 2-10 cm (was 0-8 cm) below
 arm separation (the top slices clipped the shoulders: synthetic chest repeatability Sw 13.7 -> 3.5 mm); perimeters
@@ -48,7 +48,19 @@ For metric body meshes in the body frame (floor plane z = 0, +z up), e.g. `rgbd.
   joined the legs (first real scan: 0.38-0.68 m); this rule gave 0.76-0.90 m on four reconstructions of that scan
   (42-50 % of the height; the thighs merge gradually there) and 0.81 m (truth 0.80-0.81) on synthetic figures.
   Flagged when outside 40-52 % of the top height.
-* **chest_circumference**: largest torso-part circumference 2-10 cm below arm_separation_z.
+  **Algorithm 0.5 (2026-12-02): touching thighs.** When the legs are ONE slice part (thighs together, loose trousers,
+  or LiDAR merging them), they are still tracked as two lobes: in that part, the front-back extent per 1 cm lateral
+  bin has a pinch of at most 60 % of the smaller lobe's depth, with lobe centroids > 8 cm apart. The chord is then
+  taken through the pinch (not the centroid midpoint). The crotch is flagged "from the pinch between touching
+  thighs" and that reason is carried by waist and hip. Second real scan (2026-12-01): legs were one outline at every
+  height, so chest/waist/hip were all `unavailable`; with 0.5 the crotch is 0.64 m (0.38 of the top height, still
+  flagged: the thighs touch up to there) and waist / hip are computed. `landmark_methods.crotch` records which rule
+  fired; `landmarks` stays numeric only.
+  **No leg value is ever taken from a merged outline:** thigh and calf are `unavailable` unless the legs are two
+  SEPARATE slice parts within 1 cm of the measurement height (a perpendicular cut through a merged outline would
+  report both legs as one thigh: 0.93 m on the second real scan before this rule).
+* **chest_circumference**: largest torso-part circumference 2-10 cm below arm_separation_z. Flagged (0.5) when the chest
+  and waist levels are < 8 cm apart: arms held close put arm separation far below the armpit (second real scan: 3 cm).
 * **waist_circumference**: smallest torso-part circumference within 35-75 % of crotch_z .. arm_separation_z.
 * **hip_circumference**: largest torso-part circumference within 0-35 % of crotch_z .. arm_separation_z.
 * **Limbs (algorithm 0.4)** are cut PERPENDICULAR to the limb's own axis: the axis is a line fitted (SVD) through

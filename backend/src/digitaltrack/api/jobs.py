@@ -45,6 +45,9 @@ DEPTH_RESULT_FILES = {  # depth jobs: public name -> file in the run directory (
     "refined.glb": "refined_mesh.glb",  # tracked pipeline only: closed display mesh fitted to the measuring mesh
     "refined.ply": "refined_mesh.ply",
     "refined_quality.json": "refined_quality.json",
+    "confidence.glb": "mesh_confidence.glb",  # tracked pipeline only: measuring mesh coloured by surface confidence
+    "confidence.ply": "mesh_confidence.ply",
+    "surface_confidence.json": "surface_confidence.json",
 }
 DEPTH_CONTINUOUS_VIEWS = 48  # fallback when no pauses are found: evenly spaced frames
 TARGET_FPS = 10.0  # frames kept per second of video (every n-th decoded frame)
@@ -86,7 +89,7 @@ def _body_summary(run_dir: Path) -> dict | None:
     return {"definition_version": b.get("definition_version"), "status": b.get("status"), "flags": b.get("flags", []),
             "landmarks": b.get("landmarks", {}),
             "measurements": [{k: m.get(k) for k in ("name", "value", "unit", "status", "reasons", "level_z",
-                                                     "convex_hull_m")} for m in b.get("measurements", [])]}
+                                                     "convex_hull_m", "width_m", "depth_m")} for m in b.get("measurements", [])]}
 
 
 def utc_now() -> str:
@@ -396,6 +399,7 @@ class JobManager:
             "pose_checks": q.get("checks"),
             "body_measurements": _body_summary(run_dir),
             "refined_mesh": q.get("refined_mesh"),
+            "surface_confidence": q.get("surface_confidence"),
             "mesh": {"vertices": mesh.get("vertices"), "triangles": mesh.get("triangles"),
                      "holes": mesh.get("holes"),
                      "height_extent_m": round(bounds[1][2] - bounds[0][2], 3) if bounds else None,

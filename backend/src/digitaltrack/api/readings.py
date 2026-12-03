@@ -62,6 +62,10 @@ class Target(BaseModel):
     muscle_kg: float = Field(gt=5, lt=200)
 
 
+class ImportBody(BaseModel):
+    text: str = Field(max_length=2_000_000)
+
+
 class ReadingStore:
     def __init__(self, path: Path):
         self.path = path
@@ -94,6 +98,23 @@ class ReadingStore:
             self._save(doc)
         return rec
 
+    def add_many(self, readings: list[dict]) -> int:
+        """Add imported readings (source 'import'); a reading with the same date and weight is not added twice."""
+        n = 0
+        with self._lock:
+            doc = self._load()
+            seen = {(x["date"], x["weight_kg"]) for x in doc["readings"]}
+            for i, rec in enumerate(readings):
+                if (rec["date"], rec["weight_kg"]) in seen:
+                    continue
+                seen.add((rec["date"], rec["weight_kg"]))
+                rec = dict(rec, id=f"r_{datetime.now(timezone.utc):%Y%m%dT%H%M%S%f}_{i}", source="import")
+                doc["readings"].append(rec)
+                n += 1
+            if n:
+                self._save(doc)
+        return n
+
     def delete(self, rid: str) -> bool:
         with self._lock:
             doc = self._load()
@@ -121,6 +142,18 @@ def make_readings_router(store: ReadingStore) -> APIRouter:
     @r.post("", status_code=201)
     def add(reading: Reading):
         return store.add(reading)
+
+    @r.post("/import")
+    def import_csv(body: ImportBody):
+        from .readings_import import parse_readings_csv
+
+        try:
+            parsed = parse_readings_csv(body.text)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        added = store.add_many(parsed["readings"])
+        return {"added": added, "duplicates": len(parsed["readings"]) - added, "skipped": parsed["skipped"],
+                "columns": parsed["columns"], "segments_found": parsed["segments_found"]}
 
     @r.delete("/target")
     def del_target():
