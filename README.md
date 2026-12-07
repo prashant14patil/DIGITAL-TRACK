@@ -1,17 +1,20 @@
 # DIGITAL-TRACK: 360° body scanning POC
 
-A web application (planned) that turns an ordinary RGB video, recorded with the iPad's built-in Camera app while
-a person rotates on a platform, into a 3D body surface and anthropometric measurements. The iPad is only a
-camera; there is no native iPad app. Geometry-first pipeline: video ingest -> camera calibration -> marker-based
-turntable angle/axis/scale -> segmentation -> multi-view reconstruction -> geometric measurement -> quality
-report. Depth input (TSDF fusion) is kept as an optional branch. Project rules and direction:
-[CLAUDE.md](CLAUDE.md).
+A local web application that turns one **Stray Scanner** recording (RGB video + LiDAR depth + confidence +
+odometry/IMU, exported from a LiDAR iPad/iPhone) of a person turning 360° in front of a fixed device into a metric
+3D body surface, a fitted digital human, and shape/posture measurements with a status. The scan assists a
+body composition monitor (BCM); it does not replace it. The device is only a sensor; there is no native iPad app.
+Primary pipeline: Stray export -> load + format checks -> IMU vertical + floor -> subject masks (depth vs empty
+scene, sharpened with RGB) -> body-feature pose graph -> two-pass TSDF with free-space culling -> mesh QC ->
+measurement -> quality report. **Secondary:** ordinary Camera-app RGB video (turntable / silhouette carving).
+Project rules and direction: [CLAUDE.md](CLAUDE.md).
 
-**Status:** Phase 0 (synthetic foundation) done; Phase 1 (video ingest + calibration) in progress. Implemented:
-dataset schemas + validation, synthetic shapes, virtual turntable depth renderer, TSDF reconstruction,
-provisional slice measurement, tests. **Not built:** the web app, real calibration, RGB reconstruction, the real
-measurement engine. **No accuracy claim exists for the real system**; all numbers here come from virtual
-sensors against analytic geometry. Details: [docs/architecture.md](docs/architecture.md).
+**Status:** The Stray depth path runs end to end on real recordings (CLI and web upload). Implemented: Stray
+loader, tracked RGB-D pipeline, mesh QC + refined-mesh gate, measurement engine, surface confidence, recording
+check, template avatar, local web app (FastAPI + React/three.js), synthetic test data. **Not done:** scale
+validation with a known-size reference, object/mannequin/human validation, BCM integration. **No accuracy claim
+exists for the real system**; synthetic numbers come from virtual sensors against analytic geometry. Details:
+[docs/architecture.md](docs/architecture.md).
 
 ## Repository layout
 
@@ -19,14 +22,15 @@ sensors against analytic geometry. Details: [docs/architecture.md](docs/architec
 schemas/            JSON Schemas (single source of truth for the data contract)
 docs/               architecture, dataset_spec, capture_protocol, measurement_definitions, validation_protocol
 backend/            Python package `digitaltrack` (src/), tests/, pyproject.toml
-validation/         study configs + analysis (empty)
-tools/              synthetic_demo.py
+frontend/           React + Vite + three.js upload / result / avatar pages (served by `dt serve`)
+validation/         study configs + analysis
+tools/              synthetic demos, mesh comparison
 data/synthetic/     generated synthetic sessions (git-ignored)
-data/real/          real scans and videos (git-ignored; never commit)
+data/real/          real recordings, uploads and runs (git-ignored; never commit)
 ```
 
-The web frontend and API (FastAPI, SQLite, background worker, React + Vite + three.js) are approved for a later
-phase and do not exist yet.
+The web app is local only: see [frontend/README.md](frontend/README.md) (`dt serve`). SQLite, authentication and
+longitudinal history are not built yet.
 
 ## Windows setup (PowerShell)
 
@@ -70,6 +74,17 @@ reconstructs it, and prints dimensional error against analytic truth. Output is 
 
 ## CLI
 
+Stray Scanner recording (primary path). Both arguments are **unpacked** recording folders (not zips): the
+subject turning, and the empty scene from the same mount. The recordings are only read.
+
+```powershell
+backend\.venv\Scripts\dt.exe reconstruct-stray-tracked <subject_folder> --background <empty_scene_folder>
+# writes data\real\processing\<run_id>\ (meshes, quality_report.json, report.html, run_log.json)
+backend\.venv\Scripts\dt.exe reconstruct-stray <subject_folder>    # texture-guided variant, no empty scene
+```
+
+Synthetic sessions:
+
 ```powershell
 backend\.venv\Scripts\dt.exe synth --shape torso --out data\synthetic\torso1 --noise-mm 3 --dropout 0.05
 backend\.venv\Scripts\dt.exe validate data\synthetic\torso1
@@ -80,7 +95,7 @@ backend\.venv\Scripts\dt.exe reconstruct data\synthetic\torso1      # writes dat
 
 ## Data safety
 
-Uploaded/source videos are stored byte-for-byte, read-only and SHA-256 checksummed; extracted frames are
-lossless. Depth (optional branch) is float32 metres. Reconstruction only writes under
-`processing/<run_id>/`. Never commit scan data or videos; `.gitignore` excludes `data/`, `scan_*/`, videos,
-meshes and weights.
+Uploaded recordings (Stray zips, videos) are stored byte-for-byte, read-only and SHA-256 checksummed; a zip is
+unpacked into a separate derived copy. Stray depth is read as uint16 mm and converted to float32 metres; extracted
+frames are lossless. Reconstruction only writes under `processing/<run_id>/`. Never commit scan data or videos;
+`.gitignore` excludes `data/`, `scans/`, `results/`, `scan_*/`, videos, meshes and weights.

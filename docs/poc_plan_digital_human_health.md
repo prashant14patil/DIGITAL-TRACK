@@ -1,3 +1,5 @@
+> **LEGACY (2026-12-07).** Kept for reference only; the project now follows [docs/plan/technical_plan.md](plan/technical_plan.md) and [docs/plan/stack_research.md](plan/stack_research.md). See [CLAUDE.md](../CLAUDE.md).
+
 # POC plan: digital human, shape/posture findings, and body-composition integration
 
 Status: **PROPOSED, 2026-12-01**. Needs approval before the schema, module and doc changes in section 9.

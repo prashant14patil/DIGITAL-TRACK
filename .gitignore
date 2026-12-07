@@ -2,6 +2,7 @@
 scan_*/
 scans/
 data/
+results/
 datasets/
 **/processing/
 *.ply
@@ -68,12 +69,6 @@ Thumbs.db
 .idea/
 .vscode/
 .claude/settings.local.json
-
-
-C:\Users\icroc\Desktop\texti\DIGITAL TRACK\CLAUDE.md
-
-
-CLAUDE.md
 
 HUMAN_BODY_SCANNING_POC_CONTEXT.md
 # --- Frontend ---

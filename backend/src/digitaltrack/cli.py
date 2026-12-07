@@ -188,6 +188,46 @@ def _cmd_print_sheets(args) -> int:
     return 0
 
 
+def _cmd_scan_fuse(args) -> int:
+    import dataclasses
+
+    from .bodyscan.pipeline import RunParams, run_stray
+    p = RunParams(target_fps=args.fps, use_rgb=not args.no_rgb)
+    p.keyframes = dataclasses.replace(p.keyframes, n_keyframes=args.keyframes, start_s=args.start, end_s=args.end,
+                                      spacing=args.spacing)
+    run_dir = run_stray(args.recording, args.out, empty_scene=args.empty_scene, params=p,
+                        argv=["dt", "scan-fuse", *sys.argv[2:]])
+    log = json.loads((run_dir / "run_log.json").read_text(encoding="utf-8"))
+    return 0 if log["status"] in ("pass", "warn") else 1
+
+
+def _cmd_scan_fit(args) -> int:
+    from .bodyscan.fit import FitParams
+    from .bodyscan.pipeline import run_fit
+    out = run_fit(args.run, params=FitParams(groups=args.groups, iters=args.iters, device=args.device),
+                  argv=["dt", "scan-fit", *sys.argv[2:]])
+    print((out / "measurements.json").read_text(encoding="utf-8"))
+    return 0
+
+
+def _cmd_scan_measure(args) -> int:
+    from .bodyscan.pipeline import measure_fit
+    print(json.dumps(measure_fit(args.fit), indent=2))
+    return 0
+
+
+def _cmd_scan_report(args) -> int:
+    from .bodyscan.report import write_report
+    try:
+        out = write_report(args.fit, bcm_path=args.bcm, bcm_date=args.bcm_date, subject_id=args.subject,
+                           scan_date=args.scan_date, out=args.out)
+    except ValueError as e:
+        print(f"scan-report: {e}", file=sys.stderr)
+        return 2
+    print(out / "report.html")
+    return 0
+
+
 def _cmd_validation_report(args) -> int:
     from pathlib import Path
 
@@ -354,6 +394,39 @@ def main(argv: list[str] | None = None) -> int:
     sk.add_argument("--frame-step", type=int, default=6, help="use every n-th recorded frame (default 6: 60 -> 10 fps)")
     sk.add_argument("--no-split-check", action="store_true", help="skip the split-half repeatability check")
     sk.set_defaults(fn=_cmd_reconstruct_stray_tracked)
+
+    sf = sub.add_parser("scan-fuse", help="plan 2026-12-07 stages 2-5: keyframes, segmentation, partial clouds, "
+                                          "ICP + pose-graph fusion of an unpacked Stray Scanner recording")
+    sf.add_argument("recording", help="unpacked Stray Scanner folder (depth/, confidence/, odometry.csv, rgb.mp4)")
+    sf.add_argument("--out", default="results/bodyscan", help="output root (git-ignored)")
+    sf.add_argument("--empty-scene", help="optional unpacked Stray folder of the empty scene, same rig")
+    sf.add_argument("--keyframes", type=int, default=36)
+    sf.add_argument("--start", type=float, help="turn window start, seconds from the first frame")
+    sf.add_argument("--end", type=float, help="turn window end, seconds from the first frame")
+    sf.add_argument("--fps", type=float, default=10.0, help="frames loaded per second before keyframe selection")
+    sf.add_argument("--no-rgb", action="store_true", help="skip RGB (no sharpness, colours or texture features)")
+    sf.add_argument("--spacing", choices=["angle", "time"], default="angle", help="keyframe spacing (default angle)")
+    sf.set_defaults(fn=_cmd_scan_fuse)
+
+    sfit = sub.add_parser("scan-fit", help="plan 2026-12-07 stages 6-7: fit Anny to a scan-fuse run, slice girths")
+    sfit.add_argument("run", help="a scan-fuse run folder (results/bodyscan/<rec>/run_<UTC>)")
+    sfit.add_argument("--groups", type=int, default=9, help="keyframe groups with their own arm pose / sway")
+    sfit.add_argument("--iters", type=int, default=500)
+    sfit.add_argument("--device", default="cpu", help="torch device (cpu or cuda)")
+    sfit.set_defaults(fn=_cmd_scan_fit)
+
+    sme = sub.add_parser("scan-measure", help="stage 7 again on a saved scan-fit folder (girth definitions changed)")
+    sme.add_argument("fit", help="a fit folder (.../run_<UTC>/fit_<UTC>)")
+    sme.set_defaults(fn=_cmd_scan_measure)
+
+    srp = sub.add_parser("scan-report", help="plan 2026-12-07 stage 8: scan girths + Tanita BCM reading in one report")
+    srp.add_argument("fit", help="a fit folder (.../run_<UTC>/fit_<UTC>)")
+    srp.add_argument("--bcm", help="BCM export (CSV/TSV, columns matched by name) or one reading as JSON")
+    srp.add_argument("--bcm-date", help="YYYY-MM-DD: which reading, when the file holds several")
+    srp.add_argument("--scan-date", help="YYYY-MM-DD the scan was captured (checks pairing with the BCM reading)")
+    srp.add_argument("--subject", help="pseudonymous subject ID (never a name)")
+    srp.add_argument("--out", help="output folder (default <fit>/report_<UTC>)")
+    srp.set_defaults(fn=_cmd_scan_report)
 
     vr2 = sub.add_parser("validation-report", help="accuracy / repeatability report from several scans + tape values")
     vr2.add_argument("manifest", help="JSON manifest (see digitaltrack/validation/study.py)")

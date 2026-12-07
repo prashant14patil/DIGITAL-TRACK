@@ -1,30 +1,32 @@
+> **LEGACY (2026-12-07).** Kept for reference only; the project now follows [docs/plan/technical_plan.md](plan/technical_plan.md) and [docs/plan/stack_research.md](plan/stack_research.md). See [CLAUDE.md](../CLAUDE.md).
+
 # Architecture
 
 Direction and rules: [`CLAUDE.md`](../CLAUDE.md). This page tracks what exists.
 
 ```text
-iPad Camera app video (.MOV/.MP4)        [future: web upload -> API -> worker]
+Stray Scanner export (.zip or unpacked folder)   [web upload -> API -> worker, or CLI]
         │
         ▼
- input adapters ──► scan_<id>/ dataset (docs/dataset_spec.md, schemas/)
-   video_rgb   (primary; Phase 1, in progress)
-   rgbd_depth  (optional future depth branch)
-   synthetic   (virtual turntable; implemented for depth)
+ input adapters
+   stray_rgbd  (PRIMARY: rgbd/stray.py; depth + confidence + odometry + IMU)   implemented, run on real exports
+   video_rgb   (secondary: Camera-app video, turntable / silhouette carving)  ingest implemented; RGB recon experimental
+   synthetic   (virtual turntable depth, synthetic Stray scenes)              implemented
         │
         ▼
- dataset.validate ─► calibration (intrinsics; turntable angle/axis/scale)  [Phase 1]
-                 ─► segmentation (subject masks)                           [Phase 2]
-                 ─► reconstruction backends
-                       visual_hull (primary RGB)                            [Phase 2]
-                       mvs (COLMAP/OpenMVS, optional, may need CUDA)        [later]
-                       tsdf (Open3D VoxelBlockGrid; depth maps)             implemented
-                 ─► quality ─► measurement (PROVISIONAL slices)
-                 ─► processing/<run_id>/ {run_log, quality_report, measurements}
+ stray_rgbd: IMU vertical + floor ─► subject masks (depth vs empty scene, RGB-sharpened)
+           ─► body-feature pose graph (rgbd/track.py) ─► two-pass TSDF + free-space culling (rgbd/tracked.py)
+           ─► mesh QC / refined-mesh gate ─► measurement ─► surface confidence + quality report
+ video_rgb: calibration (intrinsics; turntable angle/axis/scale) ─► visual_hull (experimental)
+           mvs (COLMAP/OpenMVS, optional benchmark)                                    [later]
+        │
+        ▼
+ processing/<run_id>/ {run_log, quality_report, measurements, meshes}
 ```
 
 The primary workflow must run on CPU only (no NVIDIA GPU assumed). COLMAP dense MVS is an optional benchmark.
 
-## Planned web layer (approved stack, not started; Phase 3)
+## Web layer (approved stack; upload, jobs, viewer and avatar work locally; SQLite and auth not built)
 
 | Part | Responsibility |
 |---|---|
@@ -44,18 +46,20 @@ The primary workflow must run on CPU only (no NVIDIA GPU assumed). COLMAP dense 
 | `quality.basic`, `quality.registration` | implemented; blind to line-of-sight calibration error (xfail test) |
 | `measurement.basic` | provisional horizontal-slice perimeter only |
 | `rgbd.textured` (`dt reconstruct-stray`) | texture-guided Stray Scanner RGB-D pipeline with GLB/PLY/OBJ export, quality report and RGB-only comparison; CLI only, not wired into the web app; tested on synthetic data and run on one real recording, **accuracy not validated**. See [rgbd_textured_pipeline.md](rgbd_textured_pipeline.md) |
-| `ingest` (capture metadata, Camera-app video probe + lossless frame extraction -> `video_rgb` session, ingest from a finalized upload) | implemented, tested on synthetic videos. **Stray Scanner zip adapter** (`rgbd/stray.py`) written from the app's published format (depth PNG mm, confidence 0-2, `odometry.csv` intrinsics scaled from `rgb.mp4` size); every assumption is checked at load time; tested only on synthetic data written in that format, **not yet on a real export**. See [ingest_and_calibration.md](ingest_and_calibration.md) |
+| `ingest` (capture metadata, Camera-app video probe + lossless frame extraction -> `video_rgb` session, ingest from a finalized upload) | implemented, tested on synthetic videos. **Stray Scanner zip adapter** (`rgbd/stray.py`) written from the app's published format (depth PNG mm, confidence 0-2, `odometry.csv` intrinsics scaled from `rgb.mp4` size); every assumption is checked at load time; tested on synthetic data written in that format and run on the real exports listed below (frame sync, depth units, intrinsics scaling, IMU vertical checked there). See [ingest_and_calibration.md](ingest_and_calibration.md) |
 | `calibration` (chessboard intrinsics -> `camera_calibration.json`; scale from known lengths; floor-plane fit) | implemented, tested on synthetic data; scale and floor results not persisted (no schema field). No ChArUco, no pose/angle estimation. See [ingest_and_calibration.md](ingest_and_calibration.md) |
-| segmentation, visual hull, synthetic RGB | Phase 2, not built |
+| segmentation (Stray path) | `rgbd/segment.py` (depth vs empty scene) + `rgbd/rgbmask.py` (RGB sharpening); implemented, run on real exports |
+| visual hull, synthetic RGB (secondary RGB path) | experimental only (`experimental/rgb_visual_hull.py`) |
 | `longitudinal`, `reporting`, `experimental` | empty placeholders |
 | `experimental` (RGB visual-hull demo; `body_regions` head/trunk/arms/legs split) | experimental, all output `unreliable`/`provisional`, display only. Region split is a height/width heuristic (crotch falls back to a fixed 0.47 when legs touch); never used for measurement. `scan_review` adds recording warnings (untested thresholds) and rough slice lengths as % of body height (`unreliable`, `unavailable` when the outline has a gap). |
 | web frontend / API / job runner | upload -> ingest -> visual-hull mesh job -> viewer works end to end (experimental, non-metric). **Stray Scanner .zip** -> unpacked derived copy (`<upload>/extracted/`, zip untouched) -> `rgbd` self-rotation TSDF job (optional empty-scene upload as background; without one, a 0.75 m subject ROI around the image centre; if no pauses are found, 48 evenly spaced frames) -> metric mesh in the viewer, labelled not validated, no measurements. **Body avatar** page: own scan mesh (display copy cleaned shape-preservingly by `experimental/display_mesh.py`: floor spill, loose debris, Taubin smoothing, decimation; deviation from the source checked, falls back to the untouched mesh if RMS > 2 mm or P95 > 4 mm; no hole filling) coloured per region, with **DEMO** body-composition readings (`frontend/src/demoData.js`); no real BCM values, no standard ranges, nothing derived from geometry. Auth, SQLite, longitudinal history not built |
 
-## RGB-D tracked pipeline (`rgbd/tracked.py`, CLI `dt reconstruct-stray-tracked`), first real export 2026-11-26
+## RGB-D tracked pipeline (primary; `rgbd/tracked.py`, CLI `dt reconstruct-stray-tracked`), first real export 2026-11-26
 
 Input: an unpacked Stray Scanner recording of the subject turning in front of a fixed iPad + an empty-scene
-recording from the same rig. Not wired into the web job runner yet (a parallel texture-guided pipeline exists in
-`rgbd/textured/`; which one the job uses is an open decision). Findings on the real export that shaped it:
+recording from the same rig (the CLI takes unpacked folders, not zips). The web job runs it when an empty scene
+is uploaded (`api/jobs.py`). A parallel texture-guided pipeline exists in
+`rgbd/textured/` (`dt reconstruct-stray`, no empty scene needed). Findings on the real export that shaped it:
 
 | Finding (measured) | Consequence |
 |---|---|
@@ -124,6 +128,24 @@ because the arms moved during the turn; foot soles (on the floor) and the head t
 are never observed and stay open (no hole filling); touching thighs cannot be separated, so thigh/calf are
 `unavailable` until the subject stands with thighs apart; loose clothing is measured as the clothing surface. No
 accuracy is claimed: no known-size reference and no tape comparison exist for these recordings.
+
+## Stray loader re-check (2026-12-03, adapter `stray_scanner_v1.1`)
+
+Locked in by `tests/unit/test_stray_real_layout.py` (6 frames of a real empty-scene export, no person). Two real
+mismatches fixed in `rgbd/stray.py`:
+
+* **Hidden first RGB packet.** `rgb.mp4` starts with a packet at PTS -1/60 s hidden by an MP4 edit list; OpenCV
+  decoded 952 of 953 (3642 of 3643) frames and its frame 0 was packet 1, so every RGB frame was paired with the
+  previous depth frame. `iter_rgb_frames` now decodes with ffmpeg `-ignore_editlist 1`.
+* **ARKit pose convention.** The odometry quaternion is camera-to-world for an OpenCV-axis camera; `_up_camera`
+  applied an extra diag(1, -1, -1), which mirrored the camera tilt (5.1-11.6 deg off the IMU on all 8 exports).
+  Without it: 0.07-0.16 deg from the IMU on the empty scenes. The tracked pipeline takes vertical from the IMU and
+  was not affected by this one; the recording check, quickcheck and `rgbd/pipeline.py` were.
+
+Open, not blocking: the floor plane fitted to the depth and the IMU vertical disagree by **1.5-1.95 deg** on every
+recording measured so far (11-25 empty scene: 1.65 deg over 30 views, 1.95 deg on the 6-frame fixture; 1.5 deg
+noted on 2026-11-26), while the tracked pipeline's own floor fit on the same empty scene gives 0.80 deg
+(`vertical_agreement_deg`), so the size depends on the fit; the other exports are not measured yet. Cause unknown (floor-fit bias, e.g. depth bias with range, or a floor that is not level).
 
 ## Open3D note
 

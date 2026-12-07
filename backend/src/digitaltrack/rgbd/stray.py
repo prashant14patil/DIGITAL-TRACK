@@ -1,8 +1,8 @@
 """Stray Scanner export -> RGBDView list.
 
-Written from the app's published format (github.com/StrayRobots/scanner, docs/format.md), NOT yet from a real
-export of this rig. Every assumption below is CHECKED against the files at load time; a mismatch raises
-StrayFormatError with what was found instead of guessing:
+Written from the app's published format (github.com/StrayRobots/scanner, docs/format.md) and checked on real exports
+of this rig (2026-11-25, 2026-12-01; locked in by tests/unit/test_stray_real_layout.py). Every assumption below is
+CHECKED against the files at load time; a mismatch raises StrayFormatError with what was found instead of guessing:
 
   depth/NNNNNN.png      16-bit grayscale, depth in MILLIMETRES (older app versions: .npy, uint16 mm)
   confidence/NNNNNN.png values 0, 1, 2 (higher = more confident), same size as depth
@@ -27,7 +27,7 @@ import numpy as np
 from ..dataset.loader import Intrinsics
 from .views import RGBDView
 
-ADAPTER = "stray_scanner_v1 (from published format; verify on first real export)"
+ADAPTER = "stray_scanner_v1.1 (published format, checked on real exports: hidden first RGB packet, pose convention)"
 MM_TO_M = 0.001
 
 
@@ -100,9 +100,13 @@ def _intrinsics_rgb(root: Path, row: dict[str, str]) -> tuple[float, float, floa
 
 
 def _up_camera(row: dict[str, str]) -> np.ndarray | None:
-    """Gravity up in the OpenCV camera frame. ARKit world is gravity-aligned (+Y up); the quaternion is the
-    camera-to-world rotation (as read by StrayVisualizer); ARKit camera axes are x right, y up, z backwards, so
-    OpenCV = diag(1, -1, -1) * ARKit. Checked on the first real export: constant over a fixed-mount recording."""
+    """Gravity up in the OpenCV camera frame, from the odometry quaternion (qx, qy, qz, qw; scipy order).
+
+    The quaternion is the camera-to-world rotation of a camera with OpenCV axes (x right, y down, z forward) in a
+    gravity-aligned world with +Y up, so up_camera = R.T @ (0, 1, 0) with NO extra axis flip. Measured on the 8 real
+    exports (2026-11-25 .. 12-02): this agrees with the IMU to 0.07-0.16 deg on the empty scenes and with the depth
+    floor plane to 1.6-1.9 deg. An earlier version applied diag(1, -1, -1) (raw ARKit camera axes), which mirrors the
+    camera tilt and was 5.1-11.6 deg off on every export."""
     try:
         q = [float(row[c]) for c in ("qx", "qy", "qz", "qw")]
     except (KeyError, ValueError):
@@ -110,7 +114,7 @@ def _up_camera(row: dict[str, str]) -> np.ndarray | None:
     from scipy.spatial.transform import Rotation
     if not np.isfinite(q).all() or np.linalg.norm(q) < 0.5:
         return None
-    up = np.array([1.0, -1.0, -1.0]) * (Rotation.from_quat(q).as_matrix().T @ np.array([0.0, 1.0, 0.0]))
+    up = Rotation.from_quat(q).as_matrix().T @ np.array([0.0, 1.0, 0.0])
     return up / np.linalg.norm(up)
 
 
@@ -123,8 +127,8 @@ def imu_gravity_up_camera(root: str | Path) -> tuple[np.ndarray, dict]:
     camera y = -device x, camera z = -device z (hardware mapping, independent of how the iPad is held).
 
     Checked on the first real export (fixed mount): this direction agrees with the depth floor-plane normal within
-    1.5 deg and with the measured rotation axis of the turning person within 0.5-0.7 deg, whereas the 'up' derived
-    from the ARKit quaternion (`_up_camera`, convention not confirmed) differs from both by about 5 deg.
+    1.5 deg and with the measured rotation axis of the turning person within 0.5-0.7 deg, and with the 'up' from the
+    ARKit quaternion (`_up_camera`) within 0.07-0.16 deg on the empty scenes.
     Valid only while the device is static; the spread of the readings is returned so callers can check that."""
     p = Path(root) / "imu.csv"
     if not p.is_file():
@@ -147,32 +151,58 @@ def imu_gravity_up_camera(root: str | Path) -> tuple[np.ndarray, dict]:
     return up / np.linalg.norm(up), info
 
 
+def select_expression(indices: list[int]) -> str:
+    """ffmpeg expression true for exactly these (sorted) frame numbers. Runs become between(); the sum is nested
+    as a balanced tree because ffmpeg's parser rejects long flat sums."""
+    runs: list[list[int]] = []
+    for i in indices:
+        if runs and i == runs[-1][1] + 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    terms = [f"eq(n,{a})" if a == b else f"between(n,{a},{b})" for a, b in runs]
+    while len(terms) > 1:
+        terms = [f"({terms[k]}+{terms[k + 1]})" if k + 1 < len(terms) else terms[k] for k in range(0, len(terms), 2)]
+    return terms[0]
+
+
 def iter_rgb_frames(root: str | Path, frame_numbers, size: tuple[int, int] | None = None):
     """Yield (frame_number, BGR image) for the requested rgb.mp4 frame numbers, in increasing order.
 
-    Decodes SEQUENTIALLY (grab every frame, retrieve only the wanted ones): random seeking in the iPad's HEVC
-    files is unreliable in OpenCV. Video frame n is the frame with `frame` == n in odometry.csv / depth/NNNNNN.png
-    (checked on the first real export: 6707 video packets at constant 60 fps = 6707 odometry rows = 6707 depth
-    files). Frames the decoder cannot return are simply not yielded; callers must treat them as missing."""
+    Video frame n is the n-th PACKET of rgb.mp4, which belongs to odometry row `frame` == n and depth/NNNNNN.png.
+    The iPad's rgb.mp4 starts with a packet at PTS -1/60 s that an MP4 edit list hides; OpenCV (and ffmpeg by
+    default) skip it, which pairs every RGB frame with the PREVIOUS depth frame (measured on the 2026-11-25 and
+    2026-12-01 exports: 953 packets / 953 depth files, OpenCV decoded 952, its frame 0 = packet 1). Decoding
+    therefore uses ffmpeg with `-ignore_editlist 1`, in stored orientation (`-noautorotate`), sequentially.
+    Frames the decoder cannot return (stream ends early) are not yielded; callers must treat them as missing."""
     want = sorted({int(f) for f in frame_numbers})
     if not want:
         return
-    cap = cv2.VideoCapture(str(Path(root) / "rgb.mp4"))
-    if not cap.isOpened():
-        raise StrayFormatError("cannot open rgb.mp4")
+    import subprocess
+    from ..ingest.video import find_tool, probe_video
+    mp4 = Path(root) / "rgb.mp4"
+    if not mp4.is_file():
+        raise StrayFormatError("rgb.mp4 missing")
     try:
-        n, k = 0, 0
-        while k < len(want):
-            if not cap.grab():
-                break
-            if n == want[k]:
-                ok, img = cap.retrieve()
-                if ok and img is not None:
-                    yield n, (cv2.resize(img, size, interpolation=cv2.INTER_AREA) if size else img)
-                k += 1
-            n += 1
+        pr = probe_video(mp4)
+        w, h = int(pr["width"]), int(pr["height"])
+    except Exception as e:  # noqa: BLE001
+        raise StrayFormatError(f"cannot probe rgb.mp4 (ffprobe needed to decode every packet): {e}") from e
+    proc = subprocess.Popen(
+        [find_tool("ffmpeg"), "-v", "error", "-nostdin", "-ignore_editlist", "1", "-noautorotate", "-i", str(mp4),
+         "-vf", f"select='{select_expression(want)}'", "-frames:v", str(len(want)), "-fps_mode", "passthrough",
+         "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"], stdout=subprocess.PIPE)
+    try:
+        for n in want:
+            buf = proc.stdout.read(w * h * 3)
+            if len(buf) != w * h * 3:
+                return
+            img = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
+            yield n, (cv2.resize(img, size, interpolation=cv2.INTER_AREA) if size else img)
     finally:
-        cap.release()
+        proc.stdout.close()
+        proc.kill()
+        proc.wait()
 
 
 def load_stray(root: str | Path, *, target_fps: float = 6.0) -> StrayRecording:

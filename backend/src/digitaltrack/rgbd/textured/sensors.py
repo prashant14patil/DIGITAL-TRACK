@@ -9,7 +9,7 @@ Conventions below were checked on the real export of 2026-11-25 and are re-check
 * Odometry quaternion: camera-to-world rotation of a camera with OpenCV axes (x right, y down, z forward) in a
   gravity-aligned world with +Y up, so gravity "up" in the camera frame is R.T @ (0, 1, 0). Verified against the
   floor/wall planes of the depth maps (about 1 deg) and the accelerometer.
-  NOTE: `rgbd.stray._up_camera` applies an extra diag(1, -1, -1), which disagrees with those checks by about 5 deg.
+  `rgbd.stray._up_camera` uses the same convention (its earlier extra diag(1, -1, -1) flip was removed).
 * imu.csv: accelerometer in g, device axes; camera "up" = IMU_TO_CAMERA @ (-a/|a|). Gyro units are not verifiable
   from a static device and the gyro is not used for poses.
 * Intrinsics: odometry fx, fy, cx, cy refer to the rgb.mp4 size and are scaled to the depth size.
@@ -29,7 +29,7 @@ from scipy.spatial.transform import Rotation
 
 from ...dataset.loader import Intrinsics
 from ...ingest.video import find_tool, probe_video
-from ..stray import StrayFormatError
+from ..stray import StrayFormatError, select_expression
 
 IMU_TO_CAMERA = np.array([[0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]])
 MM_TO_M = 0.001
@@ -151,21 +151,6 @@ def read_export(root: str | Path) -> tuple[Export, dict]:
     return exp, audit
 
 
-def _select_expression(indices: list[int]) -> str:
-    """ffmpeg expression true for exactly these (sorted) frame numbers. Runs become between(); the sum is nested
-    as a balanced tree because ffmpeg's parser rejects long flat sums."""
-    runs: list[list[int]] = []
-    for i in indices:
-        if runs and i == runs[-1][1] + 1:
-            runs[-1][1] = i
-        else:
-            runs.append([i, i])
-    terms = [f"eq(n,{a})" if a == b else f"between(n,{a},{b})" for a, b in runs]
-    while len(terms) > 1:
-        terms = [f"({terms[k]}+{terms[k + 1]})" if k + 1 < len(terms) else terms[k] for k in range(0, len(terms), 2)]
-    return terms[0]
-
-
 def iter_frames(mp4: Path, indices: list[int], size: tuple[int, int], *, gray: bool = True,
                 scale_to: tuple[int, int] | None = None) -> Iterator[tuple[int, np.ndarray]]:
     """Yield (index, image) for the given frame indices, in stored orientation, counting the hidden first frame."""
@@ -174,7 +159,7 @@ def iter_frames(mp4: Path, indices: list[int], size: tuple[int, int], *, gray: b
         return
     w, h = scale_to or size
     ch, fmt = (1, "gray") if gray else (3, "bgr24")
-    sel = f"select='{_select_expression(want)}'"
+    sel = f"select='{select_expression(want)}'"
     if scale_to:
         sel += f",scale={w}:{h}"
     proc = subprocess.Popen(
