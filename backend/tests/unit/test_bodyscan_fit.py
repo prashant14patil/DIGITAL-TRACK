@@ -131,15 +131,98 @@ def test_volumes_on_truth_body(truth):
 
 def test_posture_known_joints():
     from digitaltrack.bodyscan.measure import posture
-    # facing +y (eyes in front of the neck), so the person's right is +x
+    # facing +y (eyes in front of the neck), so the person's right is +x and the left side is -x
     b = {"eye.L": [-0.03, 0.10, 1.62], "eye.R": [0.03, 0.10, 1.62], "neck01": [0.0, 0.0, 1.50],
          "shoulder01.L": [-0.18, 0.0, 1.42], "shoulder01.R": [0.18, 0.0, 1.40],
-         "upperleg01.L": [-0.09, 0.0, 0.90], "upperleg01.R": [0.09, 0.0, 0.90],
-         "head": [0.0, 0.05, 1.60]}
-    p = posture(b, ("neck01",))["indicators"]
+         "upperleg01.L": [-0.09, 0.0, 0.91], "upperleg01.R": [0.09, 0.0, 0.90],
+         "lowerleg01.L": [-0.13, 0.0, 0.50], "lowerleg01.R": [0.09, 0.0, 0.50],  # left knee out, right straight
+         "foot.L": [-0.09, 0.0, 0.08], "foot.R": [0.09, 0.0, 0.08],
+         "root": [0.0, 0.0, 0.95], "spine04": [0.0, 0.0, 1.00], "head": [0.0, 0.05, 1.60]}
+    rest = {**b, "head": [0.0, 0.0, 1.60]}
+    free = ("spine03", "neck01", "root", "lowerleg01.L", "lowerleg01.R", "clavicle.L", "clavicle.R")
+    r = posture(b, free, rest)
+    p = r["indicators"]
     assert p["shoulder_height_difference_cm"]["value"] == 2.0  # left higher
-    assert p["head_forward_cm"]["value"] == 5.0
-    assert p["trunk_side_lean_deg"]["value"] == 0.0
-    assert p["head_forward_angle_deg"]["value"] > 0
+    assert p["head_forward_cm"]["value"] == 5.0 and p["head_forward_cm"]["change_from_rest"] == 5.0
+    assert p["trunk_side_lean_deg"]["value"] == 0.0 and p["head_forward_angle_deg"]["value"] > 0
+    assert p["pelvis_side_tilt_deg"]["value"] == pytest.approx(3.2, abs=0.1)  # 1 cm over 18 cm
+    assert p["knee_angle_left_deg"]["value"] > 5 and p["knee_angle_right_deg"]["value"] == 0.0
     b["head"] = [0.05, 0.0, 1.60]
-    assert posture(b, ())["indicators"]["head_side_tilt_deg"]["value"] > 0  # towards the right
+    assert posture(b, free)["indicators"]["head_side_tilt_deg"]["value"] > 0  # towards the right
+    old = posture(b, ("spine03", "neck01"))  # fit 0.2 bones: pelvis and knees are not reported
+    assert "pelvis_side_tilt_deg" not in old["indicators"] and "knee_angle_left_deg" in old["not_measured"]
+    assert "shoulder_height_difference_cm" in old["indicators"]
+
+
+def test_fit_recovers_known_posture(truth):
+    """A body with pelvis, collarbone, knee, spine and neck posed: the fitted posture indicators (change from rest)
+    match the truth. Fit 0.3 without the twist prior twisted a leg on real data; this guards the posed fit."""
+    from digitaltrack.bodyscan.fit import POSE_BONES
+    from digitaltrack.bodyscan.measure import posture
+    model = truth[0]
+    p = FitParams(groups=1)
+    body = AnnyBody(model, p)
+    th = body.init_theta(1, yaw0=math.radians(-90) - body.front_yaw_rest, t0=(0.0, 1.8))
+    pose = {"upperarm01.L": [0, 0, 0.35], "upperarm01.R": [0, 0, -0.35], "root": [0.05, 0.06, 0.05],
+            "clavicle.L": [0.1, 0.1, 0.0], "lowerleg01.L": [0.08, 0.1, 0.1], "neck01": [0.05, 0.1, 0.1],
+            "spine03": [0.05, 0.08, 0.0]}
+    with torch.no_grad():
+        th["pheno"][:] = torch.tensor([0.4, 0.3, -0.5, 0.8, 0.2, 0.1])
+        for b, r in pose.items():
+            th["base_rot"][POSE_BONES.index(b)] = torch.tensor(r)
+        v, bt, _, _ = body.build(th, with_groups=False)
+        _, br, _, _ = body.build({k: (torch.zeros_like(x) if k == "base_rot" else x) for k, x in th.items()},
+                                 with_groups=False)
+    tb = {n: bt[0, i].numpy() for i, n in enumerate(body.labels)}
+    trb = {n: br[0, i].numpy() for i, n in enumerate(body.labels)}
+    v = v[0].numpy().astype(np.float64)
+    truth_p = posture(tb, POSE_BONES, trb)["indicators"]
+    res = fit(_views(v, body.faces.numpy(), seed=1), (0.0, 0.0),
+              FitParams(groups=3, iters=300, warmup_iters=40, points_per_frame=500, seed=1), model=model,
+              log=lambda m: None)
+    got = posture(res["bones"], POSE_BONES, res["bones_rest"])["indicators"]
+    for k, t in truth_p.items():
+        tol = 0.5 if k.endswith("_cm") else 1.5
+        assert abs(got[k]["change_from_rest"] - t["change_from_rest"]) <= tol, (k, got[k], t)
+    assert truth_p["pelvis_side_tilt_deg"]["change_from_rest"] < -2  # the pose really moves the pelvis
+
+
+def test_front_hint_chooses_heading(truth):
+    """A face direction opposite to the true front must override the loss (start 2 = facing away)."""
+    model, v, faces, _ = truth
+    frames = _views(v, faces)
+    p = FitParams(groups=1, iters=60, warmup_iters=20, points_per_frame=300)
+    true_front = -90.0  # the truth body is built facing the camera at the origin from (0, 1.8): towards -y
+    res = fit(frames, (0.0, 0.0), p, model=model, log=lambda m: None, front_hint_deg=true_front + 180)
+    r = res["report"]
+    assert r["chosen_start"] == 2 and r["heading"]["source"].startswith("face"), r["heading"]
+
+
+def test_upright_code():
+    import cv2
+
+    from digitaltrack.bodyscan.facing import _upright_code
+    assert _upright_code([-0.99, 0.0, -0.1]) == cv2.ROTATE_90_CLOCKWISE  # portrait as in the 12-01 export
+    assert _upright_code([0.0, -1.0, 0.0]) is None
+    assert _upright_code([0.0, 1.0, 0.0]) == cv2.ROTATE_180
+
+
+def test_heading_tie_rule():
+    from digitaltrack.bodyscan.pipeline import _heading_tie
+    same = [{"loss": 0.0226, "front_deg_after_warmup": -20}, {"loss": 0.031, "front_deg_after_warmup": 160},
+            {"loss": 0.0309, "front_deg_after_warmup": 165}, {"loss": 0.0228, "front_deg_after_warmup": -15}]
+    assert not _heading_tie(same, 0.02)  # the two best converge to one front
+    flipped = [{"loss": 0.0226, "front_deg_after_warmup": -20}, {"loss": 0.0228, "front_deg_after_warmup": 160}]
+    assert _heading_tie(flipped, 0.02)
+    assert _heading_tie([{"loss": 0.0300}, {"loss": 0.0303}], 0.02)  # old logs: old rule
+
+
+def test_extent_flags():
+    from digitaltrack.bodyscan.pipeline import add_quality_flags
+    m = {"girths": {"waist": {"value_m": 0.9, "support": {"residual_median_mm": 4.0}}}}
+    run = {"status": "pass", "stages": {"5_fusion": {"status": "pass", "split_half": {"p95_mm": 10.0}}}}
+    sunk = {"stage_6_fit": {"heading_starts": [{"loss": 0.02}],
+                            "extent_check_mm": {"fitted_top_minus_scan_top": -25.0, "fitted_lowest_point": -275.0}}}
+    add_quality_flags(m, run, sunk)
+    assert m["girths"]["waist"]["reliability"] == "not reliable"
+    assert any("feet -275.0 mm" in f for f in m["girths"]["waist"]["flags"])

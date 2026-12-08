@@ -12,11 +12,21 @@ from typing import Any
 
 import numpy as np
 
-from ..dataset.loader import Intrinsics
 
 
 class ViewError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class Intrinsics:
+    """Pinhole intrinsics of one image (pixels)."""
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+    width: int
+    height: int
 
 
 @dataclass

@@ -1,6 +1,6 @@
 """Stage 3: remove floor, walls and background so only the person's depth pixels remain.
 
-1. Floor: Open3D RANSAC planes on the valid depth of a few frames; the first plane whose normal is within
+1. Floor: seeded RANSAC planes (plane_ransac) on the valid depth of a few frames; the first plane whose normal is within
    `floor_max_tilt_deg` of the gravity 'up' hint (IMU, else ARKit pose, else image -y, logged) and lies below the
    camera is the floor. Its least-squares refit defines the floor frame: z up, floor at z = 0, origin below the
    camera, x along the camera's x axis.
@@ -100,6 +100,30 @@ def _floor_frame(n: np.ndarray, d: float) -> np.ndarray:
     return t
 
 
+def plane_ransac(pts: np.ndarray, dist: float, iters: int, rng: np.random.Generator):
+    """Seeded RANSAC plane: (unit normal, d, inlier indices) with n . x + d = 0. Deterministic for a given rng:
+    Open3D 0.20's segment_plane runs in parallel threads and gave different planes on identical input even with
+    o3d.utility.random.seed (2026-12-08: 29813 vs 29873 inliers, floor normal 0.04 deg apart), which changed the
+    turn tracking and every result downstream. Ties keep the first (lowest-index) hypothesis."""
+    pts = np.asarray(pts, float)
+    tri = rng.integers(0, len(pts), size=(iters, 3))
+    a, b, c = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
+    nrm = np.cross(b - a, c - a)
+    s = np.linalg.norm(nrm, axis=1)
+    ok = s > 1e-9
+    nrm, a = nrm[ok] / s[ok, None], a[ok]
+    d = -(nrm * a).sum(1)
+    best, bn, bd = -1, None, 0.0
+    for k in range(0, len(nrm), 64):
+        cnt = (np.abs(pts @ nrm[k:k + 64].T + d[k:k + 64]) < dist).sum(0)
+        m = int(np.argmax(cnt))
+        if cnt[m] > best:
+            best, bn, bd = int(cnt[m]), nrm[k + m], float(d[k + m])
+    if bn is None:
+        raise SegmentationError("plane RANSAC: all samples degenerate")
+    return bn, bd, np.flatnonzero(np.abs(pts @ bn + bd) < dist)
+
+
 def estimate_floor(views: list[RGBDView], up_hint_cam: np.ndarray, hint_source: str,
                    p: SegmentParams | None = None, seed: int = 0) -> Floor:
     p = p or SegmentParams()
@@ -110,15 +134,12 @@ def estimate_floor(views: list[RGBDView], up_hint_cam: np.ndarray, hint_source: 
     if len(pts) < 500:
         raise SegmentationError(f"only {len(pts)} valid depth points in {len(pick)} frames; cannot find the floor")
     pc = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pts)).voxel_down_sample(p.floor_voxel_m)
-    o3d.utility.random.seed(seed)
+    rng = np.random.default_rng(seed)
     tried = []
     for _ in range(6):
         if len(pc.points) < 200:
             break
-        (a, b, c, d), inl = pc.segment_plane(p.floor_ransac_dist_m, 3, 2000)
-        n = np.array([a, b, c])
-        s = np.linalg.norm(n)
-        n, d = n / s, d / s
+        n, d, inl = plane_ransac(np.asarray(pc.points), p.floor_ransac_dist_m, 2000, rng)
         if n @ up < 0:
             n, d = -n, -d
         tilt = float(np.degrees(np.arccos(np.clip(n @ up, -1, 1))))

@@ -6,7 +6,7 @@ rgb.mp4 is not stored (videos are git-ignored); each test builds a clip with the
 the real file: 1920x1440 HEVC, 60 fps, first packet at PTS -1/60 s hidden by an MP4 edit list. Frame k of the
 clip is flat grey 20 + 40 k, so the decoded frame identifies the packet.
 
-What these tests lock in was measured on the real exports of 2026-11-25 and 2026-12-01 (see docs/architecture.md):
+What these tests lock in was measured on the real exports of 2026-11-25 and 2026-12-01:
 frame sync (odometry row = depth file = confidence file = rgb.mp4 packet, hidden packet included), depth uint16 mm,
 confidence 0..2, intrinsics given for the rgb.mp4 size and scaled to depth, IMU vertical, ARKit pose convention.
 """
@@ -22,8 +22,8 @@ import cv2
 import numpy as np
 import pytest
 
-from digitaltrack.ingest.video import find_tool
-from digitaltrack.rgbd.segment import SegmentParams, estimate_floor
+from digitaltrack.rgbd.media import find_tool
+from digitaltrack.bodyscan.segment import estimate_floor
 from digitaltrack.rgbd.stray import imu_gravity_up_camera, iter_rgb_frames, load_stray
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "stray_real_layout"
@@ -131,8 +131,8 @@ def test_imu_vertical_matches_the_depth_floor_plane(recording):
     assert 0.99 < info["mean_g"] < 1.02
     assert up[0] < -0.99  # portrait, device top = image left
     rec = load_stray(recording, target_fps=1000)
-    floor = estimate_floor(rec.views, SegmentParams(), source="background_views", up_hint=tuple(up), gravity=True)
-    assert _angle_deg(floor.plane.normal, up) < 3.0  # measured 1.95 deg on this fixture
+    floor = estimate_floor(rec.views, up, "imu")
+    assert _angle_deg(floor.normal_cam, up) < 3.0  # measured 1.95 deg on this fixture
 
 
 def test_arkit_pose_convention_camera_to_world_opencv_axes(recording):
@@ -141,11 +141,10 @@ def test_arkit_pose_convention_camera_to_world_opencv_axes(recording):
     diag(1, -1, -1) flip was 5.1 deg off (and 5.2-11.6 deg on all 8 real exports)."""
     up_imu, _ = imu_gravity_up_camera(recording)
     rec = load_stray(recording, target_fps=1000)
-    rec_floor = estimate_floor(rec.views, SegmentParams(), source="background_views", up_hint=tuple(up_imu),
-                               gravity=True)
+    rec_floor = estimate_floor(rec.views, up_imu, "imu")
     for v in rec.views:
         assert v.up_camera is not None
         assert _angle_deg(v.up_camera, up_imu) < 1.0
-        assert _angle_deg(v.up_camera, rec_floor.plane.normal) < 3.0
+        assert _angle_deg(v.up_camera, rec_floor.normal_cam) < 3.0
     assert rec.info["held"].startswith("portrait")
     assert rec.info["ipad_moved_m"] < 0.01

@@ -16,7 +16,7 @@ def _zip(members: dict[str, bytes]) -> bytes:
 
 
 def _upload(client, payload: bytes) -> str:
-    uid = client.post("/api/uploads", json={"recording_type": "other", "label": "zip", "contains_person": False}).json()["id"]
+    uid = client.post("/api/uploads", json={"label": "zip", "contains_person": False}).json()["id"]
     assert client.put(f"/api/uploads/{uid}/files", params={"path": "scan.zip"}, content=payload).status_code == 200
     assert client.post(f"/api/uploads/{uid}/finalize", json={"files": [{"path": "scan.zip", "size": len(payload)}]}).status_code == 200
     return uid

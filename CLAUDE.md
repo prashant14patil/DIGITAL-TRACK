@@ -9,7 +9,7 @@ Direction reset on **2026-12-07**. The only base for future work is these two do
 
 Where this file and those documents disagree, the documents win; update this file to match.
 All earlier direction (RGB-D pose-graph/TSDF measuring mesh, "template never measures", findings engine, no
-turntable, no native app) is **legacy**: see "Legacy work" below.
+turntable, no native app) is **legacy** and was removed on 2026-12-08: see "Legacy work" below.
 
 ## Project
 
@@ -49,12 +49,14 @@ Stages 5 and 6 are the hard engineering (no turntable angle). The fitted model i
 ## Licence rules (stack research)
 
 - Allowed: Stray Scanner (MIT), Open3D (MIT), Anny default topology (Apache 2.0, assets CC0), own PyTorch code,
-  Apple Vision API. Unverified until the LICENSE file is read and recorded: trimesh, MediaPipe, MMPose/RTMPose, MHR
+  Apple Vision API. Unverified until the LICENSE file is read and recorded: MediaPipe, MMPose/RTMPose, MHR
   weights.
 - Never in the product without a paid licence: SMPL, SMPL-X, STAR, SUPR, SKEL, Anny "smplx" topology, SMPLify-X,
   VIBE, PARE, IP-Net, LoopReg, PTF, OpenPose, BundleFusion, SMPL-Anthropometry (needs SMPL files). Research code may
   be read as an algorithm reference only.
 - Keep a dependency licence register; ship MIT/Apache notices; mark changed Apache-2.0 files.
+  Register: [docs/licence_register.md](docs/licence_register.md) (2026-12-08; trimesh verified MIT; the dev ffmpeg is a
+  GPL-3.0 build: never ship it, use an LGPL decode-only build).
 
 ## Claims and health wording
 
@@ -77,10 +79,18 @@ Stages 5 and 6 are the hard engineering (no turntable angle). The fitted model i
 - [x] Stage 8 report: scan girths + one Tanita BCM reading in JSON and HTML
       (2026-12-07: `dt scan-report`; BCM via the tolerant CSV importer until Tanita's real export is known;
       posture and segment volumes added the same day: volumes repeat within 0.6 %, posture does NOT repeat
-      (head angle 4.6 vs 8.7 deg on one recording); pelvis/knees not free in the fit, so not measured)
+      (head angle 4.6 vs 8.7 deg on one recording). 2026-12-08 fit 0.4: pelvis, collarbones, knees free with a
+      twist prior; fit 0.5 heading from frontal faces in the RGB keyframes; fit 0.6 floor contact (12-02 feet
+      were 27 cm below the floor). 12-01 runs agree within 1 cm / 2.3 deg; needs tape + a repeat capture
+      2026-12-08: the pipeline is now deterministic. Open3D's threaded floor RANSAC was replaced by a seeded one: the
+      same recording gave chest 96.0 vs 98.3 cm before the fix; now girths repeat within 0.4 mm. See
+      docs/bodyscan_pipeline.md "Determinism".)
 - [ ] Compare scan girths with tape measurements on the same people
+      (tooling ready 2026-12-08: `dt scan-validate`, protocol + sheet in docs/capture_and_tape_protocol.md)
 - [ ] Decide turntable vs free rotation based on the first results
 - [ ] Try a small LiDAR capture app in Swift Playgrounds on the iPad
+      (draft 0.1 written 2026-12-08 in capture-app/DTCapture.swiftpm, Stray-compatible output; UNTESTED, needs
+      the iPad: see capture-app/README.md)
 - [ ] Email Prism Labs about iPad support and data ownership, as the fallback option
 
 ## Working rules (kept from before; process, not direction)
@@ -92,13 +102,21 @@ Stages 5 and 6 are the hard engineering (no turntable angle). The fitted model i
 - Keep tests passing; run the suite after each change set and report the result line.
 - Windows dev machine, Python 3.11, venv at `backend/.venv` (see README).
 
-## Legacy work (keep; delete only after the new plan is complete)
+## Legacy work (removed 2026-12-08)
 
-Everything built before 2026-12-07 stays in the repo, unchanged, and is **not** the direction:
+At the user's request (2026-12-08), all code, tests and docs not used by the new pipeline were removed:
+- the RGB-D pose-graph/TSDF pipeline;
+- measurement, findings, template avatar, synthetic sessions, schemas, the old tools and the old docs.
 
-- Code: `backend/src/digitaltrack/` (rgbd pose-graph + TSDF pipeline, measurement, experimental template/Anny avatar,
-  api, frontend). New-plan code may reuse parts where they fit the stages above; otherwise build new modules beside it.
-- Uncommitted findings/posture/Anny/subjects work: `git stash@{0}`. Do not drop the stash.
-- Old direction: [docs/legacy/CLAUDE_until_2026-12-07.md](docs/legacy/CLAUDE_until_2026-12-07.md); old plan and
-  status docs in `docs/` (poc_plan_digital_human_health.md, architecture.md, measurement_definitions.md, ...).
-- Do not delete legacy code, docs, tests or the stash until the user says the new pipeline is complete.
+What stays:
+- `rgbd/` (only `stray`, `track`, `views`, `upload`, `media`) and `validation/stats.py`;
+- `api/` (uploads, readings, archive, the new scans router);
+- `bodyscan/`.
+
+The web app was rebuilt for the new flow: upload, scan job, results, then a BCM report.
+
+- Full backup of the removed files plus the uncommitted diff: `C:\Users\icroc\Desktop\texti\DIGITAL_TRACK_legacy_backup_20261208.zip`
+  (217 files plus `uncommitted_changes.patch`). Git history also has the committed versions.
+- `git stash@{0}` (old findings/posture/Anny work) is kept. Do not drop it without asking.
+- The `.claude/skills` (measurement-review, scan-dataset-check, validation-report) were rewritten for the new
+  pipeline on 2026-12-08.

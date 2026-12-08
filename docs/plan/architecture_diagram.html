@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DIGITAL-TRACK Architecture</title>
+<meta name="claude:search" content="Architecture diagram for a LiDAR iPad 360-degree body scan combined with a body composition monitor. Two parallel tracks, a seven-stage 3D scan pipeline and a two-stage bioimpedance track, merge into one report. Boxes are colour coded by licence and open a short explanation when clicked. Also known as a pipeline diagram or system flowchart.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical diagram for the team and the client, clear and sober
+   IDEA a Swiss timetable: two lines running down, joining at one terminus
+   PICTURE the pipeline itself, two columns of stage boxes flowing into the report box
+   COLOUR and TYPE white, black, green = commercial OK, blue = Tanita, grey = own backend, signal red for hard/avoid; Archivo wide 800 + Archivo
+   LAYOUT laptop: track A | track B | legend and notes; merge box under both tracks. Phone: one column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1012);--ink:light-dark(#111214,#eceef1);--mut:light-dark(#5b6068,#a3a9b2);--line:light-dark(#d9dce1,#2c2f35);--card:light-dark(#ffffff,#17191c);--ok:light-dark(#1f8a4c,#4cc985);--okbg:light-dark(#eef8f2,#12241a);--tan:light-dark(#1d58d6,#7aa4ff);--tanbg:light-dark(#eef3fd,#141c2e);--own:light-dark(#7b8089,#8f959e);--ownbg:light-dark(#f4f5f6,#1c1e22);--red:light-dark(#d4002a,#ff5a70)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{border-top:6px solid var(--ink);padding-top:18px;display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(32px,4.4vw,48px);font-stretch:112%;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.lede{margin:8px 0 0;max-width:62ch;color:var(--mut)}
+.tools button{font:inherit;font-size:14px;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;cursor:pointer}
+.tools button:hover{background:var(--ink);color:var(--bg)}
+.board{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,.78fr);grid-template-rows:auto auto;column-gap:28px;margin-top:28px}
+.col{display:flex;flex-direction:column}
+.ta{grid-column:1;grid-row:1}.tb{grid-column:2;grid-row:1}.side{grid-column:3;grid-row:1/3}.merge{grid-column:1/3;grid-row:2}
+.th{display:flex;align-items:baseline;gap:10px;border-bottom:2px solid var(--ink);padding-bottom:6px;margin-bottom:14px}
+.th b{font-size:20px;font-stretch:112%;font-weight:800;letter-spacing:-.01em}
+.th span{color:var(--mut);font-size:14px}
+.box{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--own);border-radius:6px;padding:12px 14px 12px 52px;position:relative;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.box:hover{transform:translateY(-1px);box-shadow:0 4px 0 color-mix(in srgb,var(--ink) 12%,transparent)}
+.box:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.box.ok{border-color:var(--ok)}.box.tan{border-color:var(--tan)}.box.own{border-color:var(--own)}
+.n{position:absolute;left:12px;top:12px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:14px;color:#fff;background:var(--own)}
+.ok .n{background:var(--ok)}.tan .n{background:var(--tan)}
+:root[data-theme=dark] .n,.n{color:var(--bg)}
+.name{display:block;font-weight:800;font-size:17px;line-height:1.25;padding-top:3px}
+.row{display:block;font-size:14px;line-height:1.45;margin-top:4px}
+.row i{font-style:normal;font-weight:700}
+.row.out{color:var(--mut)}
+.tag{display:inline-block;font-size:13px;line-height:1.3;padding:1px 7px;border-radius:3px;margin-left:4px;border:1px solid var(--mut);color:var(--mut);white-space:nowrap}
+.exp{display:block;font-size:14px;line-height:1.5;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.box[aria-expanded=false] .exp{display:none}
+.more{position:absolute;right:10px;top:10px;font-size:18px;line-height:1;color:var(--mut);transition:transform .2s}
+.box[aria-expanded=true] .more{transform:rotate(45deg)}
+.arr{position:relative;min-height:36px;display:flex;align-items:center;padding-left:calc(50% + 12px);font-size:13px;color:var(--mut);line-height:1.3}
+.arr::before{content:"";position:absolute;left:calc(50% - 1px);top:2px;bottom:8px;width:2px;background:var(--ink)}
+.arr::after{content:"";position:absolute;left:calc(50% - 6px);bottom:1px;border:6px solid transparent;border-top:8px solid var(--ink);border-bottom:0}
+.grow{flex:1}
+.arr.lab{padding-block:6px}
+.hard{border:2px dashed var(--red);border-radius:10px;padding:30px 8px 8px;margin-inline:-10px;position:relative}
+.hard>.hl{position:absolute;top:-1px;left:12px;transform:translateY(-50%);background:var(--bg);color:var(--red);font-weight:800;font-size:14px;padding:0 8px}
+.merge .box{padding-left:52px;background:var(--ownbg)}
+.merge .name{font-size:20px}
+.mergehd{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);column-gap:28px}
+.side .card{border:1px solid var(--line);border-radius:6px;padding:14px 16px;margin-bottom:16px;font-size:14px}
+.side h2{font-size:16px;font-weight:800;margin:0 0 10px}
+.lg{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
+.sw{flex:none;width:22px;height:16px;border-radius:3px;border:2px solid var(--own);margin-top:2px}
+.sw.ok{border-color:var(--ok);background:var(--okbg)}.sw.tan{border-color:var(--tan);background:var(--tanbg)}.sw.own{background:var(--ownbg)}.sw.hd{border:2px dashed var(--red)}
+.avoid{border-color:var(--red)!important}
+.avoid h2{color:var(--red)}
+.avoid ul{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.avoid li{border:1px solid var(--line);border-radius:3px;padding:2px 8px;text-decoration:line-through;text-decoration-color:var(--red)}
+.avoid p,.side p{margin:10px 0 0;color:var(--mut)}
+.foot{color:var(--mut);font-size:13px;margin-top:24px;border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:1000px){.board{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}.side{grid-column:1/3;grid-row:3;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:24px}.side .card{margin:0}}
+@media(max-width:640px){.board{display:flex;flex-direction:column}.tb{margin-top:28px}.tb .grow{flex:none}.mergehd{display:none}.side{display:block}.side .card{margin-bottom:16px}.arr{padding-left:calc(50% + 12px)}}
+@media(prefers-reduced-motion:reduce){.box,.more{transition:none}.box:hover{transform:none}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+<header>
+  <div>
+    <h1>DIGITAL-TRACK architecture</h1>
+    <p class="lede">A LiDAR iPad scan and the Tanita BCM run side by side and meet in one report. The BCM stays the core measurement; the scan adds shape, girths and posture. Click any box for what it does.</p>
+  </div>
+  <div class="tools"><button id="all" type="button" aria-pressed="false">Open all explanations</button></div>
+</header>
+
+<div class="board">
+  <section class="col ta" aria-label="Track A, 3D scan">
+    <div class="th"><b>Track A</b><span>3D scan, 7 stages</span></div>
+    <div id="trackA"></div>
+    <div class="arr lab">girths, posture, volumes</div>
+  </section>
+
+  <section class="col tb" aria-label="Track B, body composition">
+    <div class="th"><b>Track B</b><span>Body composition, 2 stages</span></div>
+    <div id="trackB"></div>
+    <div class="arr lab grow">Tanita export: USB, RS-232, Bluetooth or CSV (depends on model)</div>
+  </section>
+
+  <section class="merge" aria-label="Merge">
+    <div id="mergeBox"></div>
+  </section>
+
+  <aside class="side">
+    <div class="card">
+      <h2>Legend</h2>
+      <div class="lg"><span class="sw ok"></span><span>Commercial OK: MIT, Apache 2.0, Apple API or our own code</span></div>
+      <div class="lg"><span class="sw tan"></span><span>Tanita hardware and software</span></div>
+      <div class="lg"><span class="sw own"></span><span>Our own backend</span></div>
+      <div class="lg"><span class="sw hd"></span><span>Hardest part: no turntable, so no known rotation angle</span></div>
+      <p>"Licence to verify": read and record the LICENSE file before shipping.</p>
+    </div>
+    <div class="card avoid">
+      <h2>Avoid (research-only licences)</h2>
+      <ul><li>SMPL</li><li>SMPL-X</li><li>STAR</li><li>SKEL</li><li>OpenPose</li><li>SMPLify-X</li><li>BundleFusion</li></ul>
+      <p>Not in the product without a paid licence. Research code may be read as an algorithm reference only.</p>
+    </div>
+    <div class="card">
+      <h2>Claims</h2>
+      <p style="margin:0">Body composition comes only from the BCM. Posture is wellness screening, not diagnosis. Published iPad LiDAR girths agree to about &plusmn;3 cm; quote nothing tighter until our tape-measure validation.</p>
+    </div>
+  </aside>
+</div>
+
+<p class="foot">Hardware: Tanita BCM and a LiDAR iPad (no Mac). The iPad only captures; stages 2 to 8 run in Python on a laptop or server. Source: docs/plan/technical_plan.md and docs/plan/stack_research.md.</p>
+</div></div>
+
+<script>
+{
+const A=[
+ {c:'ok',t:'Capture',m:'iPad Pro LiDAR + Stray Scanner (MIT); later our own app in Swift Playgrounds',d:'Records RGB video, LiDAR depth (256 x 192), confidence maps and camera intrinsics',o:'RGB-D frames',x:'The person turns slowly in an A-pose while the iPad records colour, depth and camera pose for every frame. The iPad only captures; nothing is processed on it.'},
+ {c:'ok',t:'Frame sampling',m:'Python + OpenCV',d:'Keeps about 36 sharp, high-confidence keyframes, one per ~10 degrees',o:'Keyframes',x:'Blurry frames and frames with low depth confidence are dropped. Spacing the keyframes evenly around the body keeps every side covered without repeating views.'},
+ {c:'ok',t:'Person segmentation',m:'Apple Vision / MediaPipe Selfie Segmentation',v:'MediaPipe',d:'Removes floor, walls and background so only body pixels remain',o:'Body mask per frame',x:'A mask marks which pixels belong to the person. A depth range cut plus Open3D RANSAC floor removal is the fallback when the image mask is unsure.'},
+ {c:'ok',t:'Depth to 3D points',m:'Open3D (MIT)',d:'Turns each masked depth pixel into a 3D point using the camera intrinsics',o:'One partial point cloud per frame',x:'Each depth value is back-projected through the camera lens model. Each frame gives the side of the body the iPad could see at that moment.'},
+ {c:'ok',t:'Align and fuse',m:'Open3D ICP + TSDF fusion (MIT)',d:'Registers all partial clouds into one 360-degree body; removes outliers',o:'One full-body point cloud',h:1,x:'Without a turntable the angle between frames is unknown, so the clouds must be aligned from their own shape and texture, with a loop closure back to the first frame. Body sway makes this the most fragile step.'},
+ {c:'ok',t:'Body model fit',m:'Anny by NAVER LABS Europe (Apache 2.0), fitted with our own PyTorch optimizer',d:'Fits a clean human template to the noisy cloud; absorbs body sway',o:'Watertight mesh + skeleton (joints) + labelled body parts',h:1,x:'Body shape is shared across all frames while a small pose change per frame soaks up sway. The result is a closed, rigged mesh that can be measured reliably.'},
+ {c:'ok',t:'Measurement',m:'trimesh (plane slicing) + Apple Vision 3D body pose + our own code',v:'trimesh',d:'Girths (waist, hip, chest, thigh, arm) by slicing the mesh; posture (shoulder tilt, forward head, pelvic tilt, knee valgus) from joints; volume per body part',o:'Girths, posture metrics, segment volumes',x:'Girths are cut at fixed landmarks on the fitted mesh; posture compares joint positions with the floor plane. Posture is wellness screening only, and sagittal pelvic tilt is approximate.'}
+];
+const B=[
+ {c:'tan',t:'Tanita BCM',m:'Tanita body composition monitor',d:'8-electrode, multi-frequency BIA; measures impedance per body segment',o:'Raw impedance + weight',x:'A small current passes through hands and feet at several frequencies. How strongly each segment resists it is the raw signal behind every composition value.'},
+ {c:'tan',t:'Tanita composition equations',m:'Built into the BCM',d:'Converts impedance + height + weight + age + sex into composition',o:'Fat %, muscle mass, body water, segmental fat and muscle',x:'Tanita’s validated equations turn impedance into composition. We take these values as they are and never recompute them from the scan.'}
+];
+const M={c:'own',t:'Fusion and report',m:'Python backend (our own code)',d:'Joins scan results (girths, posture, volumes) with BCM composition for the same person and visit',o:'Final report: 3D avatar, girths, posture, composition, trends (web dashboard or PDF)',x:'Both tracks are matched on a pseudonymous person ID and visit. Composition comes only from the BCM; the scan adds shape, girths and posture beside it.'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let k=0;
+const box=(s,n)=>{const id='s'+(k++);const tag=s.v?`<span class="tag" title="${esc(s.v)} licence not yet recorded">licence to verify</span>`:'';
+ return `<button type="button" class="box ${s.c}" aria-expanded="false" aria-controls="${id}"><span class="n">${n}</span><span class="more" aria-hidden="true">+</span><span class="name">${esc(s.t)}</span><span class="row"><i>Model:</i> ${esc(s.m)}${tag}</span><span class="row"><i>Does:</i> ${esc(s.d)}</span><span class="row out"><i>Output:</i> ${esc(s.o)}</span><span class="exp" id="${id}">${esc(s.x)}</span></button>`};
+const arrow='<div class="arr"></div>';
+let a='';
+A.forEach((s,i)=>{
+ if(s.h&&!A[i-1].h)a+='<div class="hard"><span class="hl">Hardest part (no turntable)</span>';
+ a+=box(s,i+1);
+ if(s.h&&!(A[i+1]&&A[i+1].h))a+='</div>';
+ if(i<A.length-1)a+=arrow;
+});
+document.getElementById('trackA').innerHTML=a;
+document.getElementById('trackB').innerHTML=B.map((s,i)=>box(s,'B'+(i+1))).join(arrow);
+document.getElementById('mergeBox').innerHTML=box(M,8);
+document.querySelectorAll('.box').forEach(b=>{b.querySelector('.n').style.fontSize=b.querySelector('.n').textContent.length>1?'12px':''});
+const boxes=[...document.querySelectorAll('.box')];
+boxes.forEach(b=>b.addEventListener('click',()=>b.setAttribute('aria-expanded',b.getAttribute('aria-expanded')==='true'?'false':'true')));
+const all=document.getElementById('all');
+all.addEventListener('click',()=>{const open=all.getAttribute('aria-pressed')!=='true';all.setAttribute('aria-pressed',open);all.textContent=open?'Close all explanations':'Open all explanations';boxes.forEach(b=>b.setAttribute('aria-expanded',open))});
+}
+</script>
+</body>
+</html>

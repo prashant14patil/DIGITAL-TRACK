@@ -108,15 +108,6 @@ def test_no_adapter_means_blocked_with_inventory(tmp_path):
     assert ei.value.inventory["file_count"] == len(FILES)
 
 
-def test_cli_reconstruct_rgbd_reports_blocked_and_leaves_upload_untouched(tmp_path, capsys):
-    d = _make_upload(tmp_path / "uploads")
-    before = _tree(d)
-    out = tmp_path / "processing"
-    assert cli_main(["reconstruct-rgbd", str(d), "--out", str(out)]) == 2
-    assert "BLOCKED" in capsys.readouterr().out
-    assert json.loads((out / d.name / "inventory.json").read_text(encoding="utf-8"))["upload_id"] == d.name
-    assert _tree(d) == before
-
 
 def test_cli_inspect_upload(tmp_path, capsys):
     d = _make_upload(tmp_path)

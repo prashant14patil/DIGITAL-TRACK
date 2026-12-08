@@ -24,8 +24,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ..dataset.loader import Intrinsics
-from .views import RGBDView
+from .views import Intrinsics, RGBDView
 
 ADAPTER = "stray_scanner_v1.1 (published format, checked on real exports: hidden first RGB packet, pose convention)"
 MM_TO_M = 0.001
@@ -75,9 +74,8 @@ def _rgb_size(root: Path) -> tuple[int, int] | None:
     if not mp4.is_file():
         return None
     try:
-        from ..ingest.video import probe_video
-        pr = probe_video(mp4)
-        return int(pr["width"]), int(pr["height"])
+        from .media import video_size
+        return video_size(mp4)
     except Exception:  # noqa: BLE001 - ffprobe missing or unreadable: fall back to OpenCV
         cap = cv2.VideoCapture(str(mp4))
         try:
@@ -179,13 +177,12 @@ def iter_rgb_frames(root: str | Path, frame_numbers, size: tuple[int, int] | Non
     if not want:
         return
     import subprocess
-    from ..ingest.video import find_tool, probe_video
+    from .media import find_tool, video_size
     mp4 = Path(root) / "rgb.mp4"
     if not mp4.is_file():
         raise StrayFormatError("rgb.mp4 missing")
     try:
-        pr = probe_video(mp4)
-        w, h = int(pr["width"]), int(pr["height"])
+        w, h = video_size(mp4)
     except Exception as e:  # noqa: BLE001
         raise StrayFormatError(f"cannot probe rgb.mp4 (ffprobe needed to decode every packet): {e}") from e
     proc = subprocess.Popen(

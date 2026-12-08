@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "digitaltrack"
-version = "0.2.0"
-description = "Geometry-first 360-degree body scanning POC: dataset validation, synthetic data, TSDF reconstruction, measurement"
+version = "0.3.0"
+description = "LiDAR iPad 360-degree body scan next to the Tanita BCM: Stray capture -> fused cloud -> Anny fit -> girths, volumes, posture -> report"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "numpy",
@@ -14,8 +14,11 @@ dependencies = [
     "trimesh",
     "shapely",
     "networkx",
-    "jsonschema",
     "opencv-contrib-python>=4.8",
+    "torch",
+    "roma",
+    "anny",  # default topology only (Apache-2.0); the non-commercial SMPL-X archive is blocked in bodyscan/fit.py
+    "pydantic>=2",
 ]
 
 [project.optional-dependencies]
@@ -30,5 +33,6 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 addopts = "-ra"
-markers = ["slow: reconstruction tests that take several seconds", "real: validation on real recordings (skipped unless DIGITALTRACK_REAL_UPLOADS is set)"]
+markers = ["slow: tests that take tens of seconds (body-model fits)"]

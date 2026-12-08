@@ -14,10 +14,9 @@ from digitaltrack.bodyscan.fuse import FuseParams, fuse, yaw_deg
 from digitaltrack.bodyscan.keyframes import KeyframeError, KeyframeParams, select_keyframes
 from digitaltrack.bodyscan.segment import (SegmentationError, SegmentParams, empty_scene_plate, estimate_floor,
                                            limit_to_subject, segment_view)
-from digitaltrack.dataset.loader import Intrinsics
-from digitaltrack.geometry.transforms import invert
+from digitaltrack.rgbd.views import Intrinsics
 from digitaltrack.rgbd.views import RGBDView
-from digitaltrack.synthetic.rgbd_scene import SceneConfig, make_sequence, object_mesh
+from support.rgbd_scene import SceneConfig, invert, make_sequence, object_mesh
 
 UP_HINT_IMAGE = np.array([0.0, -1.0, 0.0])
 
@@ -153,3 +152,18 @@ def test_fusion_flags_half_turn(turn36):
     assert names["total_turn_deg"]["status"] == "fail"
     assert names["loop_closure"]["status"] == "fail"
     assert res.report["status"] == "fail"
+
+
+def test_plane_ransac_is_repeatable_and_finds_the_plane():
+    from digitaltrack.bodyscan.segment import plane_ransac
+    g = np.random.default_rng(3)
+    floor = np.c_[g.uniform(-2, 2, (4000, 2)), g.normal(0, 0.003, 4000)]  # z = 0 plane
+    wall = np.c_[g.uniform(-2, 2, 6000), np.full(6000, 1.5), g.uniform(0, 2, 6000)]  # bigger plane y = 1.5
+    clutter = g.uniform(-2, 2, (1500, 3))
+    pts = np.concatenate([floor, wall, clutter])
+    r1 = plane_ransac(pts, 0.02, 500, np.random.default_rng(0))
+    r2 = plane_ransac(pts, 0.02, 500, np.random.default_rng(0))
+    assert np.array_equal(r1[2], r2[2]) and np.allclose(r1[0], r2[0])
+    n, d, inl = r1
+    assert abs(abs(n[1]) - 1) < 1e-3 and abs(abs(d) - 1.5) < 0.01  # largest plane first
+    assert len(inl) >= 6000

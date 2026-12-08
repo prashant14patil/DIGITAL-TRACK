@@ -249,7 +249,17 @@ def run_fit(run_dir: str | Path, *, params=None, argv: list[str] | None = None, 
     try:
         import importlib.metadata as md
         log["versions"]["anny"] = md.version("anny")
-        res = fit(frames, (0.0, 0.0), p, log=progress)
+        from .facing import face_front
+        allp = np.concatenate(frames)
+        h = float(np.percentile(allp[:, 2], 99.5))
+        centre_xy = np.median(allp[(allp[:, 2] > 0.3 * h) & (allp[:, 2] < 0.7 * h)][:, :2], axis=0)
+        try:
+            log["facing"] = face_front(run_dir, log5, centre_xy)
+        except Exception as e:  # noqa: BLE001  (a hint only: the fit runs without it)
+            log["facing"] = {"front_deg": None, "reason": f"{type(e).__name__}: {e}"}
+        progress(f"stage 6: face front {log['facing'].get('front_deg')} deg "
+                 f"({len(log['facing'].get('keyframes_with_face', []))} keyframes with a frontal face)")
+        res = fit(frames, (0.0, 0.0), p, log=progress, front_hint_deg=log["facing"].get("front_deg"))
         log["stage_6_fit"] = res["report"]
         mesh = o3d.geometry.TriangleMesh(o3d.utility.Vector3dVector(res["vertices"]),
                                          o3d.utility.Vector3iVector(res["faces"]))
@@ -258,6 +268,7 @@ def run_fit(run_dir: str | Path, *, params=None, argv: list[str] | None = None, 
         names = list(res["bones"])
         np.savez_compressed(out / "fit_state.npz", vertices=res["vertices"], faces=res["faces"],
                             bone_names=np.array(names), bone_heads=np.array([res["bones"][b] for b in names]),
+                            bone_heads_rest=np.array([res["bones_rest"][b] for b in names]),
                             residual_points=res["residual_points"])
         log["stage_7_measurements"] = "measurements.json"
         log["status"] = "done"
@@ -281,7 +292,12 @@ def measure_fit(fit_dir: str | Path) -> dict:
     bones = {str(n): h for n, h in zip(st["bone_names"], st["bone_heads"])}
     m = girths(st["vertices"], st["faces"], bones, st["residual_points"])
     m["volumes"] = segment_volumes(st["vertices"].astype(np.float64), st["faces"], vertex_parts(load_model()))
-    m["posture"] = posture(bones, BASE_BONES)
+    fit_log = (json.loads((fit_dir / "fit_log.json").read_text(encoding="utf-8"))
+               if (fit_dir / "fit_log.json").is_file() else {})
+    free = tuple(fit_log.get("stage_6_fit", {}).get("pose_bones", BASE_BONES))  # fits before 0.3: BASE_BONES
+    rest = ({str(n): h for n, h in zip(st["bone_names"], st["bone_heads_rest"])}
+            if "bone_heads_rest" in st.files else None)
+    m["posture"] = posture(bones, free, rest)
     m["fit"] = fit_dir.name
     add_quality_flags(m, json.loads((fit_dir.parent / "run_log.json").read_text(encoding="utf-8")),
                       json.loads((fit_dir / "fit_log.json").read_text(encoding="utf-8"))
@@ -291,7 +307,26 @@ def measure_fit(fit_dir: str | Path) -> dict:
 
 
 QUALITY_THRESHOLDS = {  # PROVISIONAL (2026-12-07): set from two real recordings, not from a validation study
-    "split_half_p95_mm": 15.0, "support_residual_median_mm": 10.0, "heading_loss_margin": 0.02}
+    "split_half_p95_mm": 15.0, "support_residual_median_mm": 10.0, "heading_loss_margin": 0.02,
+    "extent_mm": 30.0}
+
+
+def _heading_tie(starts: list[dict], margin: float) -> bool:
+    """True if a start whose front differs by > 60 deg from the best start's front is within `margin` in loss.
+    Starts that converge to the same front are one answer, not a tie (2026-12-08: starts 0 and 3 on 12-01 both
+    ended within 13 deg of the face direction, which the old check flagged as ambiguous). Logs without
+    front_deg_after_warmup (fit < 0.5) use the old rule: best two losses within the margin."""
+    if len(starts) < 2:
+        return False
+    best = min(starts, key=lambda st: st["loss"])
+    if "front_deg_after_warmup" not in best:
+        ls = sorted(st["loss"] for st in starts)
+        return (ls[1] - ls[0]) / ls[0] < margin
+    def off(a, b):
+        return abs((a - b + 180) % 360 - 180)
+    rivals = [st["loss"] for st in starts
+              if off(st["front_deg_after_warmup"], best["front_deg_after_warmup"]) > 60]
+    return bool(rivals) and (min(rivals) - best["loss"]) / best["loss"] < margin
 
 
 def add_quality_flags(m: dict, run_log: dict, fit_log: dict | None) -> None:
@@ -307,7 +342,19 @@ def add_quality_flags(m: dict, run_log: dict, fit_log: dict | None) -> None:
         scan_flags.append("stage 5 failed")
     if fit_log and "stage_6_fit" in fit_log:
         losses = sorted(st["loss"] for st in fit_log["stage_6_fit"]["heading_starts"])
-        if len(losses) > 1 and (losses[1] - losses[0]) / losses[0] < th["heading_loss_margin"]:
+        hd = fit_log["stage_6_fit"].get("heading", {})
+        ex = fit_log["stage_6_fit"].get("extent_check_mm")
+        if ex:
+            if abs(ex["fitted_top_minus_scan_top"]) > th["extent_mm"]:
+                scan_flags.append(f"fitted top {ex['fitted_top_minus_scan_top']} mm from the scan top")
+            if abs(ex["fitted_lowest_point"]) > th["extent_mm"]:
+                scan_flags.append(f"fitted feet {ex['fitted_lowest_point']} mm from the floor")
+        if hd.get("source", "").startswith("face"):
+            if hd.get("fitted_front_off_face_deg", 0) > 60:
+                scan_flags.append(f"fitted front {hd['fitted_front_off_face_deg']} deg from the face direction")
+        elif "NO start agrees" in hd.get("source", ""):
+            scan_flags.append("heading disagrees with the face direction (front/back may be swapped)")
+        elif _heading_tie(fit_log["stage_6_fit"]["heading_starts"], th["heading_loss_margin"]):
             scan_flags.append(f"body heading ambiguous: best two starts within {th['heading_loss_margin']:.0%} "
                               "in loss (front/back or left/right may be swapped)")
     for g in m["girths"].values():

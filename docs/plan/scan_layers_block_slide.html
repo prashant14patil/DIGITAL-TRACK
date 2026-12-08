@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scan Block Infographic</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{background:radial-gradient(1100px 700px at 50% 40%,#f2f8fd,#fff 70%);font-family:Montserrat,Arial,sans-serif;color:#1d2b3a;position:relative}
+svg.stack{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.lab{position:absolute;width:560px;display:flex;align-items:center;gap:22px}
+.lab.l{left:90px;flex-direction:row-reverse;text-align:right}
+.lab.r{left:1270px}
+.n{flex:none;width:56px;height:56px;border-radius:50%;color:#fff;font-weight:800;font-size:26px;display:grid;place-items:center;box-shadow:0 0 0 6px #fff,0 6px 16px rgba(29,70,125,.25)}
+.txt h3{font-size:25px;font-weight:800;line-height:1.15}
+.tag{display:inline-block;margin:8px 0 7px;padding:5px 14px;border-radius:99px;color:#fff;font-size:17px;font-weight:700;white-space:nowrap}
+.txt p{font-size:17px;line-height:1.4;color:#4b5b6c;font-weight:500}
+.title{position:absolute;left:0;right:0;top:838px;text-align:center}
+.title .k{font-size:28px;font-weight:700;color:#3f9fd6}
+.title h1{font-size:60px;font-weight:800;color:#1f5fa8;letter-spacing:-.01em;line-height:1.1;margin-top:6px}
+.foot{position:absolute;left:0;right:0;bottom:36px;text-align:center;font-size:17px;color:#6b7a8a;font-weight:500}
+.foot b{color:#1f5fa8}
+</style>
+</head>
+<body>
+<svg class="stack" id="stack" viewBox="0 0 1920 1080"></svg>
+<div id="labels"></div>
+
+<div class="title">
+  <div class="k">Tanita BCM + LiDAR 3D body scan</div>
+  <h1>From scan to report in five layers</h1>
+</div>
+<p class="foot"><b>Body composition comes only from the Tanita BCM.</b> The scan adds 3D shape, girths and posture. All components are licensed for commercial use.</p>
+
+<script>
+{
+  const L = [
+    {name: 'CAPTURE', t: '360° scan', tag: 'LiDAR iPad + Stray Scanner', p: 'A standard LiDAR iPad records the person in one pass next to the BCM.', c: '#6fd0dc'},
+    {name: '3D BODY', t: '3D reconstruction', tag: 'Open3D', p: 'Depth video becomes one clean 360° body; floor and background removed automatically.', c: '#4fb3e6'},
+    {name: 'AVATAR', t: 'Digital body model', tag: 'Anny body model + PyTorch', p: 'A smooth, rigged 3D avatar fitted to the scan. Free for commercial use, no SMPL licence fees.', c: '#3b8ad6'},
+    {name: 'MEASURE', t: 'Body measurements', tag: 'Landmark girths + trimesh', p: 'Chest, waist and hip girths, posture and segment volumes, taken at the same landmarks every time.', c: '#2d68b4'},
+    {name: 'REPORT', t: 'One combined report', tag: 'Tanita BCM', p: 'BCM body composition next to 3D shape, girths and posture: dashboard or PDF.', c: '#1c447c'}
+  ];
+  const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const ch = s => Math.round(((n >> s) & 255) * f); return `rgb(${ch(16)},${ch(8)},${ch(0)})`; };
+  const cx = 960, hw = 230, hh = 133, th = 44, step = 102, top = 46;
+  const P = a => a.map(p => p.join(',')).join(' ');
+  let s = `<defs><radialGradient id="sh"><stop offset="0" stop-color="#1c447c" stop-opacity=".28"/><stop offset="1" stop-color="#1c447c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>`;
+  const yb = top + 4 * step;
+  s += `<ellipse cx="${cx}" cy="${yb + 2 * hh + th + 18}" rx="${hw * 1.15}" ry="40" fill="url(#sh)"/>`;
+  const lines = [];
+  for (let k = L.length - 1; k >= 0; k--) {
+    const y = top + k * step, c = L[k].c;
+    const T = [[cx, y], [cx + hw, y + hh], [cx, y + 2 * hh], [cx - hw, y + hh]];
+    const Lf = [[cx - hw, y + hh], [cx, y + 2 * hh], [cx, y + 2 * hh + th], [cx - hw, y + hh + th]];
+    const Rf = [[cx, y + 2 * hh], [cx + hw, y + hh], [cx + hw, y + hh + th], [cx, y + 2 * hh + th]];
+    s += `<polygon points="${P(Lf)}" fill="${shade(c, .82)}"/>`;
+    s += `<polygon points="${P(Rf)}" fill="${shade(c, .66)}"/>`;
+    s += `<polygon points="${P(T)}" fill="${c}"/><polygon points="${P(T)}" fill="url(#gl)"/>`;
+    s += `<polyline points="${P([[cx - hw, y + hh], [cx, y + 2 * hh], [cx + hw, y + hh]])}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/>`;
+    // engraved layer name on the left face
+    const slope = hh / hw;
+    s += `<text transform="matrix(1 ${slope.toFixed(4)} 0 1 ${cx - hw + 34} ${y + hh + 48})" font-family="Montserrat" font-weight="800" font-size="18" letter-spacing="2" fill="#fff" fill-opacity=".92">${L[k].name}</text>`;
+    s += `<text transform="matrix(1 ${(-slope).toFixed(4)} 0 1 ${cx + 40} ${y + 2 * hh + 29 - 40 * slope})" font-family="Montserrat" font-weight="800" font-size="19" fill="#fff" fill-opacity=".8">${k + 1}</text>`;
+    // connector
+    const left = k % 2 === 0, ly = left ? y + hh + 30 : y + hh + 62;
+    const fx = left ? cx - 216 : cx + 160;
+    const ex = left ? 680 : 1240;
+    lines.push(`<line x1="${fx}" y1="${ly}" x2="${ex}" y2="${ly}" stroke="${c}" stroke-width="3"/><circle cx="${fx}" cy="${ly}" r="6" fill="#fff" stroke="${c}" stroke-width="3"/>`);
+    L[k].ly = ly; L[k].left = left;
+  }
+  s += lines.join('');
+  document.getElementById('stack').innerHTML = s;
+
+  document.getElementById('labels').innerHTML = L.map((l, k) => `
+    <div class="lab ${l.left ? 'l' : 'r'}" style="top:${l.ly - 28}px">
+      <div class="n" style="background:${l.c}">${k + 1}</div>
+      <div class="txt"><h3 style="color:${l.c === '#6fd0dc' ? '#2a9fb0' : l.c}">${l.t}</h3><span class="tag" style="background:${l.c}">${l.tag}</span><p>${l.p}</p></div>
+    </div>`).join('');
+
+  // centre each label block vertically on its connector line
+  document.querySelectorAll('.lab').forEach((el, k) => { const h = el.offsetHeight; el.style.top = (L[k].ly - h / 2) + 'px'; });
+}
+</script>
+</body>
+</html>

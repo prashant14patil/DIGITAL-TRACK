@@ -106,11 +106,109 @@ Measured 2026-12-07 (`dt scan-measure` on the saved fits):
 | 12-02 fit 0.2 (`104446Z/112723Z`) | 91.04 L | 44.49 / 16.06, 15.92 L | 7.0 deg | 9.8 deg | 4.7 deg |
 
 - Volumes repeat within 0.45 L (0.6 %) between the two fit-0.2 runs of the same recording. Scale is not validated.
-- Posture does **not** repeat yet: head forward angle 4.6 vs 8.7 deg on the same recording, and fit 0.1 (stronger
+- (Fit 0.2; superseded by fit 0.4 below.) Posture does **not** repeat yet: head forward angle 4.6 vs 8.7 deg on the same recording, and fit 0.1 (stronger
   priors) left the neck near rest. The neck angle follows fit settings and scan noise around the head more than the
   person. Do not show posture as a result before a repeat-capture check; keypoints (Apple Vision, plan) and free
   pelvis/knee joints are the candidates to make it measurable.
 - 12-02: the doubled scan (fitted height 1.97 m) inflates every volume; flagged `not reliable`.
+
+### Posture 0.2 with fit 0.3 / 0.4 (2026-12-08)
+
+The fit 0.2 posture did not repeat, and pelvis and knees could not be measured. Changes:
+- **Fit 0.3**: the pelvis (`root`), both collarbones and both knees (`lowerleg01`) also get a shared fitted rotation.
+  Each fit saves a rest skeleton (same shape and scale, zero pose) in `fit_state.npz` (`bone_heads_rest`).
+- **Posture 0.2**: new indicators pelvis side tilt, pelvis forward tilt (root to spine04, against the rest skeleton)
+  and a frontal knee angle per leg (positive = knee outward). Every indicator carries `rest` and
+  `change_from_rest`. An indicator is reported only if its joints were free in the fit (older fits: pelvis and
+  knees listed as not measured).
+- **Fit 0.3 failed on real data**: the left leg twisted 55 deg at the hip and 85 deg at the knee, cancelling out. A
+  twist about a bone's own long axis hardly changes the outline, so the scan does not constrain it (picture
+  checked: kinked knee).
+- **Fit 0.4**: twist about each bone's long axis is penalised (`w_twist_prior` 1e-2; the root is exempt). The axis
+  is found per bone by probing the rest body (the rotation that moves the joints below least). Legs straight again
+  (checked on the picture), hip 3-15 deg, knee 1-2 deg.
+
+Synthetic check (`test_fit_recovers_known_posture`): a body posed at the pelvis, a collarbone, a knee, spine03 and
+the neck. Change-from-rest recovered within 0.7 deg and 0.3 cm (e.g. pelvis side tilt -3.4 true / -3.0 fit, head
+side tilt -8.6 / -9.1). Girths within 6 mm.
+
+Real, 12-01, two stage 2-5 runs, each refitted with fit 0.4 (`110326Z/fit_20261208T075954Z`,
+`113211Z/fit_20261208T080429Z`):
+
+| quantity | run 1 | run 2 |
+|---|---|---|
+| waist / hip / chest (m) | 0.914 / 1.014 / 0.977 | 0.920 / 1.018 / 0.963 |
+| total volume (L) | 70.46 | 69.82 |
+| shoulder height diff (cm) | 0.7 | 0.3 |
+| trunk side / forward lean (deg) | -0.1 / 0.8 | -1.2 / 0.8 |
+| head forward angle / side tilt (deg) | -0.7 / 4.5 | 1.0 / 4.6 |
+| pelvis side / forward tilt (deg) | -3.6 / -1.9 | -4.6 / -2.2 |
+| knee left / right (deg) | 0.1 / -0.7 | -0.1 / -0.2 |
+
+(posture values are change from rest)
+
+- Largest run-to-run difference: 1.7 deg (head forward angle). Fit 0.2 differed by 4.1 deg.
+- This is software repeatability on one recording, not a repeat capture. Whether e.g. the -4 deg pelvis side tilt is
+  real (weight on one leg?) is unknown until the repeat-scan session.
+- The heading remains ambiguous on this recording (posture flagged `not reliable`), and a front/back swap flips
+  every sign.
+
+### Heading from faces (fit 0.5) and floor contact (fit 0.6), 2026-12-08
+
+**Heading** (`facing.py`): the RGB frame of each keyframe is decoded again from the recording (read only) and
+turned upright using IMU gravity. An OpenCV Haar frontal-face cascade (bundled with opencv-python, Intel
+open-source licence, BSD-style) runs on the upper half. The front is the circular mean of the camera directions
+of the keyframes with a face. Only frontal detections are used: the profile cascade fired on back views.
+- The fit takes the lowest-loss heading start whose front is within 60 deg of the face direction. If none is,
+  the scan is flagged.
+- Real data: 7-8 of 35 keyframes with a face on every run. Fitted front 8-11 deg from the face direction.
+- The old "heading ambiguous" flag was wrong: starts 0 and 3 converge to the same front (within 13 deg of the
+  faces), so their near-equal losses were one answer found twice. The starts facing away cost 30-37 % more.
+  `_heading_tie` now compares only starts whose fronts differ by more than 60 deg.
+
+**Floor contact** (fit 0.6): the lowest point of each posed body is pulled to the stage-5 floor (z = 0) with
+weight 10 on (lowest z)^2. A hard minimum, because a soft-min sits about 2 cm low under many foot vertices.
+- Without it, fit 0.2-0.5 on 12-02 put the feet 16-27 cm below the floor: fitted height 1.97-2.03 m for a scan
+  about 1.75 m tall, volume 91-101 L. The scan did contain the feet (0.5th height percentile 9 mm).
+
+Fit 0.6 on the real runs (posture = change from rest, deg):
+
+| run | waist / hip / chest (m) | fitted height | volume | pelvis side / fwd | head fwd angle | flags left |
+|---|---|---|---|---|---|---|
+| 12-01 `110326Z/fit_20261208T085433Z` | 0.911 / 1.022 / 0.963 | 1.695 m | 69.32 L | -1.9 / -1.4 | -2.1 | doubled surfaces (16.7 mm) |
+| 12-01 `113211Z/fit_20261208T085921Z` | 0.921 / 1.028 / 0.961 | 1.695 m | 69.83 L | -2.9 / -1.0 | 0.2 | doubled surfaces (15.75 mm) |
+| 12-02 `104446Z/fit_20261208T084948Z` | 0.895 / 1.029 / 0.960 | 1.720 m | 71.09 L | 0.9 / 2.6 | 9.5 | doubled surfaces (23.5 mm), weak waist support |
+
+- 12-01 run to run: girths within 1.0 cm, volume 0.5 L, posture within 2.3 deg (head forward angle).
+- 12-01 scan top about 1.70 m, fitted 1.695 m. 12-02 scan top about 1.75 m, fitted 1.72 m.
+- 12-02 vs 12-01 (if the same person): girths within 2.6 cm. Posture differs more (head forward angle 9.5 vs about
+  0 deg). 12-02 is the doubled scan.
+- Still software and recording checks only: no tape, no repeat capture.
+
+### Where the remaining 10 mm residual comes from (2026-12-08)
+
+- **Not depth noise**: single-keyframe points lie about 1 mm from their own local plane (median, both recordings).
+- **Mostly not sway**: on 12-01 run 2, more per-group corrections lower the scan-to-body median only a little.
+
+  | groups | residual median | runtime | girths vs 9 groups | posture vs 9 groups |
+  |---|---|---|---|---|
+  | 9 | 9.95 mm | default | – | – |
+  | 18 | 9.14 mm | 185 s | within 4 mm | within 0.5 deg |
+  | 35 (one per keyframe) | 8.59 mm | 338 s | within 8 mm | within 0.5 deg |
+
+  `groups=9` stays the default.
+- **Mostly shape the model cannot follow**, by height band:
+
+  | band | 12-01 median | 12-02 median | note |
+  |---|---|---|---|
+  | 0-0.5 m | 9-14 mm | 14-20 mm | 90th percentile 3-6 cm: sneakers and jeans; Anny has bare feet |
+  | torso | 7-8 mm | 10-13 mm | |
+  | head, 1.6-1.8 m | 8 mm | 23-28 mm | |
+
+  A shoe sole also defeats the floor-contact term: the model's sole goes on the floor, the real foot stands
+  higher. 12-02: fitted top 2.7 cm below the scan top.
+- **Protocol updated**: barefoot, shorts or leggings. The stage-5 "doubled surfaces" flag (split-half P95) measures
+  the fused cloud, not the fit. Whether it should still gate girths is a question for the tape comparison.
 
 ## Stage 8: scan + Tanita BCM report (`report.py`, `dt scan-report`)
 
@@ -138,3 +236,49 @@ the wellness wording.
 Checked 2026-12-07 on the real 12-01 fit (`run_20261207T113211Z/fit_20261207T113628Z`) with a TEST BCM CSV (made-up
 values, not a real export): waist 91.8, hip 102.0, chest 95.3 cm, all `not reliable`; the two-reading file was
 refused without `--bcm-date`; silhouettes checked by eye.
+
+## Validation tool (`validate.py`, `dt scan-validate`)
+
+Reads a tape sheet (CSV, one row per scan; protocol and template in
+[capture_and_tape_protocol.md](capture_and_tape_protocol.md)), reads each fit's `measurements.json` and reports:
+- accuracy per girth and fitted height vs stadiometer, using the legacy `validation/stats.py` unchanged (bias, SD,
+  Bland-Altman limits, MAE); on all scans and on `ok` girths only;
+- repeatability (within-subject SD, SDC95) of girths, volumes and posture over repeat scans.
+
+Self-check 2026-12-08 on the two fit-0.2 runs of the 12-01 recording, entered as two "scans" of one subject. This is
+software spread only, not a repeat capture.
+- Girths Sw: waist 1.3 mm, hip 3.7 mm, chest 7.0 mm.
+- Total volume Sw: 0.32 L.
+- Head forward angle Sw: 2.9 deg (SDC95 8.0 deg). Posture stays unusable until it improves.
+
+## Determinism (2026-12-08)
+
+Found by running the web scan job on a recording that had already been processed with the CLI. The two uploads
+held the same bytes (identical SHA-256 of `rgb.mp4`, `odometry.csv`, `imu.csv`), and the parameters were the same,
+but the results differed:
+
+| | CLI run (2026-12-07) | web run (2026-12-08) |
+|---|---|---|
+| waist / hip / chest | 89.5 / 102.9 / 96.0 cm | 89.4 / 102.7 / 98.3 cm |
+| fitted height | 172.0 cm | 173.1 cm |
+| volume | 71.09 L | 72.84 L |
+
+**Cause:** the floor RANSAC. Open3D 0.20 `segment_plane` runs in parallel threads, so `o3d.utility.random.seed` does
+not make it repeatable. On this recording the first plane had 29813 vs 29873 inliers, and the floor normal moved by
+0.04°. That small change altered which frames the stage-2 turn tracking accepted (failed frames
+[349, 350, 360, 482] vs [175, 176, 187, 349, 350, 482]) and which loop edges it found, and everything downstream.
+
+**Fix:** `segment.plane_ransac`, a seeded numpy RANSAC that gives the same plane on the same input.
+
+**Check (same recording, two runs):**
+- stages 2-5: identical `run_log.json`;
+- stages 6-7: girths within 0.4 mm, volume within 0.02 L, posture within 0.1°. The rest is PyTorch CPU
+  floating-point order.
+- After the fix this recording gives waist / hip / chest 89.3 / 102.4 / 97.8 cm, height 173.3 cm and 72.3 L.
+
+**What it means:**
+- Reprocessing a recording now reproduces its numbers.
+- The pipeline is very sensitive to small upstream changes: a 0.04° floor change moved chest girth by 2.3 cm. A
+  repeat *capture* tests this sensitivity. It is still needed, and reprocessing is not a substitute.
+- Results made before 2026-12-08 are one draw each. The repeatability figures quoted earlier compared runs that
+  could differ for this reason alone.

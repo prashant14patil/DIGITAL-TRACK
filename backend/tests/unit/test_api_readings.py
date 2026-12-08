@@ -7,7 +7,7 @@ R = {"date": "2026-03-12", "weight_kg": 67.4, "body_fat_pct": 21.6, "muscle_kg":
 
 
 def _c(tmp_path):
-    return TestClient(create_app(tmp_path / "uploads", serve_frontend=False, jobs_inline=True))
+    return TestClient(create_app(tmp_path / "uploads", serve_frontend=False, scans_inline=True))
 
 
 def test_add_list_delete_persist(tmp_path):

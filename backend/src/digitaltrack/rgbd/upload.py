@@ -140,8 +140,9 @@ def _probe(p: Path) -> dict[str, Any]:
             return _probe_text(p)
         if ext in (".mp4", ".mov", ".m4v"):
             try:
-                from ..ingest.video import probe_video  # other workstream's ffprobe wrapper (read-only use)
-                return {"kind": "video", "probe": probe_video(p)}
+                from .media import video_size
+                w, h = video_size(p)
+                return {"kind": "video", "probe": {"width": w, "height": h}}
             except Exception as e:  # ffprobe missing or failed: report, do not guess
                 return {"kind": "video", "probe_error": str(e)[:300]}
     except Exception as e:

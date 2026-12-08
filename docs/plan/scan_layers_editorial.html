@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scan Layers Editorial</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Concept: a chronophotography contact sheet. One body, one floor line, five readings.
+   Grid: 5 columns of 312px, 30px gutters, 120px margins. Headline spans columns 1-3, intro 4-5.
+   Colour: paper, ink, one blue for what the pipeline adds. Type: Inter Tight display, Inter text. */
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{background:#f3f3ef;color:#111;font-family:Inter,Arial,sans-serif;position:relative}
+svg{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.kick{position:absolute;left:120px;top:66px;font:600 20px "Inter Tight",Arial,sans-serif;color:#111}
+.kick span{color:#1a3cff}
+h1{position:absolute;left:117px;top:104px;width:1020px;font:600 66px/1.0 "Inter Tight",Arial,sans-serif;letter-spacing:-.035em}
+h1 em{font-style:normal;color:#1a3cff}
+.intro{position:absolute;left:1146px;top:110px;width:654px;font-size:22px;line-height:1.5;color:#333;border-left:1px solid #111;padding-left:22px}
+.caps{position:absolute;left:120px;top:836px;width:1680px;display:grid;grid-template-columns:repeat(5,312px);column-gap:30px}
+.cap .t{font:600 27px/1.15 "Inter Tight",Arial,sans-serif;display:flex;gap:10px;align-items:baseline}
+.cap .t small{font:600 19px "Inter Tight",Arial,sans-serif;color:#8a8a84}
+.cap .m{margin-top:7px;font:600 20px "Inter Tight",Arial,sans-serif;color:#1a3cff}
+.cap .d{margin-top:5px;font-size:18px;line-height:1.38;color:#444}
+.foot{position:absolute;left:120px;right:120px;bottom:30px;display:flex;justify-content:space-between;font-size:16px;color:#666;border-top:1px solid #cfcfca;padding-top:10px}
+</style>
+</head>
+<body>
+<svg id="art" viewBox="0 0 1920 1080"></svg>
+
+<div class="kick">Proposal for Tanita <span>/</span> 3D body scan alongside the BCM</div>
+<h1>Five layers turn one scan into a <em>measured body.</em></h1>
+<p class="intro">A standard LiDAR iPad records the person once. Each layer refines the same body, until its shape, girths and posture sit beside the Tanita BCM's body composition in a single report.</p>
+
+<div class="caps" id="caps"></div>
+
+<div class="foot"><span>Body composition comes only from the Tanita BCM; the scan adds shape, girths and posture. All components are licensed for commercial use.</span><span>Drawings are schematic</span></div>
+
+<script>
+{
+  const A = '#1a3cff', INK = '#111';
+  const FW = 312, GAP = 30, X0 = 120, FY = 300, FH = 500, SC = 2.1;
+  const FLOOR = FY + FH - 44;
+  const BODY = 'M44 29 L56 29 L58 35 Q70 37 74 44 L90 100 L84 103 L70 58 L68 100 Q68 110 66 120 L62 192 L54 192 L51 122 L49 122 L46 192 L38 192 L34 120 Q32 110 32 100 L30 58 L16 103 L10 100 L26 44 Q30 37 42 35 Z';
+  const fx = k => X0 + k * (FW + GAP);
+  const bx = k => fx(k) + FW / 2 - 50 * SC, by = FLOOR - 192 * SC;
+  const T = k => `translate(${bx(k).toFixed(1)} ${by.toFixed(1)}) scale(${SC})`;
+  const NS = 'vector-effect="non-scaling-stroke"';
+  const shape = (k, attrs) => `<g transform="${T(k)}"><circle cx="50" cy="16" r="11" ${attrs}/><path d="${BODY}" ${attrs}/></g>`;
+
+  let seed = 9; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const segD = (px, py, ax, ay, bx2, by2) => { const dx = bx2 - ax, dy = by2 - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+  const inBody = (x, y) => Math.hypot(x - 50, y - 16) < 11 || (y > 27 && y < 37 && x > 44 && x < 56) || (y >= 36 && y <= 120 && Math.abs(x - 50) < (y < 50 ? 22 : 19)) || segD(x, y, 28, 46, 13, 101) < 5 || segD(x, y, 72, 46, 87, 101) < 5 || segD(x, y, 41, 120, 42, 190) < 6.5 || segD(x, y, 59, 120, 58, 190) < 6.5;
+
+  let s = '<defs>';
+  [0, 2].forEach(k => { s += `<clipPath id="c${k}"><circle transform="${T(k)}" cx="50" cy="16" r="11"/><path transform="${T(k)}" d="${BODY}"/></clipPath>`; });
+  s += '</defs>';
+
+  // crop marks for each frame, and the shared floor line
+  for (let k = 0; k < 5; k++) {
+    const x = fx(k), y = FY, m = 14;
+    s += `<g stroke="${INK}" stroke-width="1" fill="none">
+      <path d="M${x} ${y + m} V${y} H${x + m} M${x + FW - m} ${y} H${x + FW} V${y + m} M${x} ${y + FH - m} V${y + FH} H${x + m} M${x + FW - m} ${y + FH} H${x + FW} V${y + FH - m}"/></g>`;
+  }
+  s += `<line x1="${X0}" y1="${FLOOR}" x2="${fx(4) + FW}" y2="${FLOOR}" stroke="${INK}" stroke-width="1"/>`;
+
+  // 1 capture: raw depth rows, the room included; the body reads only by density
+  {
+    const x = fx(0), rows = [];
+    for (let y = FY + 22; y < FLOOR; y += 5) rows.push(`<line x1="${x + 18}" y1="${y}" x2="${x + FW - 18}" y2="${y}"/>`);
+    s += `<g stroke="#bdbdb6" stroke-width="1">${rows.join('')}</g>`;
+    s += `<g stroke="${INK}" stroke-width="2.2" clip-path="url(#c0)">${rows.join('')}</g>`;
+  }
+  // 2 reconstruct: background gone, only points of the body remain
+  {
+    const pts = [];
+    for (let y = 2; y < 194; y += 2.7) for (let x = 6; x < 94; x += 2.7) { const jx = x + (rnd() - .5) * 2, jy = y + (rnd() - .5) * 2; if (inBody(jx, jy)) pts.push(`<circle cx="${jx.toFixed(1)}" cy="${jy.toFixed(1)}" r=".62"/>`); }
+    s += `<g transform="${T(1)}" fill="${INK}">${pts.join('')}</g>`;
+  }
+  // 3 fit: smooth surface, quad mesh, skeleton in blue
+  {
+    const x = fx(2), g = [];
+    for (let y = FY; y < FLOOR; y += 11) g.push(`<path d="M${x} ${y} Q${x + FW / 2} ${y + 7} ${x + FW} ${y}" fill="none"/>`);
+    for (let i = 0; i < 26; i++) g.push(`<line x1="${x + i * 12}" y1="${FY}" x2="${x + i * 12}" y2="${FLOOR}"/>`);
+    s += `<g stroke="#8d8d86" stroke-width=".8" clip-path="url(#c2)">${g.join('')}</g>`;
+    s += shape(2, `fill="none" stroke="${INK}" stroke-width="1.4" ${NS}`);
+    s += `<g transform="${T(2)}"><path d="M50 27 L50 112 M34 44 L66 44 M34 44 L14 100 M66 44 L86 100 M42 114 L58 114 M42 114 L42 188 M58 114 L58 188" fill="none" stroke="${A}" stroke-width="2.2" ${NS}/>
+      ${[[50,27],[34,44],[66,44],[24,72],[76,72],[14,100],[86,100],[50,112],[42,114],[58,114],[42,152],[58,152],[42,188],[58,188]].map(([a, b]) => `<circle cx="${a}" cy="${b}" r="1.9" fill="${A}"/>`).join('')}</g>`;
+  }
+  // 4 measure: outline, plumb line, three girth planes with names
+  {
+    const k = 3, x = fx(k);
+    s += shape(k, `fill="none" stroke="${INK}" stroke-width="1.4" ${NS}`);
+    s += `<line x1="${x + FW / 2}" y1="${FY + 20}" x2="${x + FW / 2}" y2="${FLOOR}" stroke="${INK}" stroke-width="1" stroke-dasharray="3 5"/>`;
+    [[50, 27, 'Chest'], [86, 23, 'Waist'], [112, 25, 'Hip']].forEach(([yy, rx, name]) => {
+      const cy = by + yy * SC, r = rx * SC;
+      s += `<ellipse cx="${x + FW / 2}" cy="${cy}" rx="${r}" ry="${r * .22}" fill="none" stroke="${A}" stroke-width="2"/>`;
+      s += `<line x1="${x + FW / 2 + r + 4}" y1="${cy}" x2="${x + FW - 22}" y2="${cy}" stroke="${A}" stroke-width="1"/>`;
+      s += `<text x="${x + FW - 20}" y="${cy - 6}" text-anchor="end" font-family="Inter Tight" font-weight="600" font-size="19" fill="${A}">${name}</text>`;
+    });
+  }
+  // 5 report: the complete body, standing on the BCM
+  {
+    const k = 4, x = fx(k), cxm = x + FW / 2;
+    s += shape(k, `fill="${A}"`);
+    s += `<rect x="${cxm - 72}" y="${FLOOR - 6}" width="144" height="12" rx="3" fill="${INK}"/>`;
+    s += `<rect x="${cxm + 96}" y="${FLOOR - 250}" width="6" height="244" fill="${INK}"/>`;
+    s += `<rect x="${cxm + 80}" y="${FLOOR - 270}" width="38" height="24" rx="3" fill="none" stroke="${INK}" stroke-width="1.6"/>`;
+    s += `<line x1="${cxm + 86}" y1="${FLOOR - 258}" x2="${cxm + 104}" y2="${FLOOR - 258}" stroke="${A}" stroke-width="3"/>`;
+  }
+
+  document.getElementById('art').innerHTML = s;
+
+  const C = [
+    ['Capture', 'LiDAR iPad, Stray Scanner', 'Depth and colour in one 360° pass, room included.'],
+    ['Reconstruct', 'Open3D', 'Background removed; every frame fused into one body.'],
+    ['Fit', 'Anny body model, PyTorch', 'A smooth, rigged avatar fitted to the points.'],
+    ['Measure', 'Landmark girths, trimesh', 'Girths, posture and volumes at fixed landmarks.'],
+    ['Report', 'Tanita BCM', 'Body composition joined to shape and posture.']
+  ];
+  document.getElementById('caps').innerHTML = C.map(([t, m, d], k) => `<div class="cap"><div class="t"><small>${k + 1}</small>${t}</div><div class="m">${m}</div><div class="d">${d}</div></div>`).join('');
+}
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""FastAPI app: capture upload (local use only).
+"""FastAPI app (local use only): Stray Scanner uploads -> body-scan jobs -> results and reports, plus BCM readings.
 
 Run:  dt serve            (http://127.0.0.1:8000; serves the built frontend if frontend/dist exists)
 Dev:  dt serve + `npm run dev` in frontend/ (Vite proxies /api to port 8000)
@@ -8,66 +8,34 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from .. import __version__
 from .archive import inspect_archives
-from .jobs import JobManager, make_jobs_router
 from .readings import ReadingStore, make_readings_router
+from .scans import ScanManager, make_scans_router
 from .storage import UploadError, UploadNotFound, UploadStore
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_DATA_DIR = REPO_ROOT / "data" / "real" / "uploads"
 FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+DEFAULT_RESULTS = REPO_ROOT / "results" / "bodyscan"  # same folder as the CLI (dt scan-fuse --out results/bodyscan)
 MAX_FILE_BYTES = 20 * 1024**3  # 20 GiB per file; local machine
-
-RecordingType = Literal["R0", "R1", "R2", "R3", "R4", "R5", "other"]
-
-
-class Measurement(BaseModel):
-    """A hand-measured reference dimension. Several readings so their spread is visible."""
-    name: str = Field(min_length=1, max_length=60)  # e.g. "length", "diameter"
-    readings_mm: list[float] = Field(min_length=1, max_length=10)
-    instrument: str = Field(default="", max_length=60)
-    level_mm: float | None = Field(default=None, gt=0, lt=2500,
-                                   description="circumferences: height above the floor where the tape was held")
-
-    @field_validator("readings_mm")
-    @classmethod
-    def positive(cls, v: list[float]) -> list[float]:
-        if any(x <= 0 for x in v):
-            raise ValueError("readings must be positive millimetres")
-        return v
 
 
 class UploadMetadata(BaseModel):
-    recording_type: RecordingType
     label: str = Field(min_length=1, max_length=80, description="short description; no personal names")
-    contains_person: bool = Field(description="a person is visible (or audible) in the recording")
+    contains_person: bool = Field(default=True, description="a person is visible in the recording")
     consent_confirmed: bool = Field(default=False, description="required when contains_person: consent obtained "
                                                                 "under the team's process")
     subject_id: str = Field(default="", max_length=40, pattern=r"^[A-Za-z0-9_-]*$",
                             description="pseudonymous subject ID only; never a name")
     device_model: str = Field(default="", max_length=80)
-    os_version: str = Field(default="", max_length=40)
-    capture_app: str = Field(default="", max_length=60)
-    capture_app_version: str = Field(default="", max_length=40)
-    capture_settings: str = Field(default="", max_length=1000)
-    object_kind: Literal["none", "plane", "box", "cylinder", "other"] = "none"
-    object_textured: bool | None = None
-    on_marker_disc: bool | None = None
-    measurements: list[Measurement] = Field(default_factory=list, max_length=12)
-    camera_distance_m: float | None = Field(default=None, gt=0, lt=20)
-    camera_height_m: float | None = Field(default=None, gt=0, lt=5)
-    step_deg: float | None = Field(default=None, gt=0, le=360)
-    n_stops: int | None = Field(default=None, gt=0, le=1000)
-    pause_s: float | None = Field(default=None, gt=0, le=600)
-    ipad_touched_during_recording: bool | None = None
+    capture_app: str = Field(default="Stray Scanner", max_length=60)
     notes: str = Field(default="", max_length=4000)
 
     @model_validator(mode="after")
@@ -86,20 +54,17 @@ class FinalizeRequest(BaseModel):
     files: list[ExpectedFile] = Field(min_length=1, max_length=200_000)
 
 
-def create_app(data_dir: str | Path | None = None, *, serve_frontend: bool = True,
-               job_runner=None, jobs_inline: bool = False) -> FastAPI:
+def create_app(data_dir: str | Path | None = None, *, serve_frontend: bool = True, results_dir: str | Path | None = None,
+               scan_runner=None, scans_inline: bool = False) -> FastAPI:
     store = UploadStore(Path(data_dir or os.environ.get("DIGITALTRACK_UPLOAD_DIR", DEFAULT_DATA_DIR)))
-    app = FastAPI(title="DIGITAL TRACK capture upload", version=__version__)
+    app = FastAPI(title="DIGITAL-TRACK body scan", version=__version__)
     app.state.store = store
-    # processing jobs (experimental RGB mesh demo): data/real/jobs + data/real/sessions next to the uploads
-    app.state.jobs = JobManager(store, store.data_dir.parent / "jobs", store.data_dir.parent / "sessions",
-                                runner=job_runner, inline=jobs_inline)
-    app.include_router(make_jobs_router(app.state.jobs))
-    app.include_router(make_readings_router(ReadingStore(store.data_dir.parent / "readings.json")))
-    from .validation import make_validation_router  # quick recording check + mesh-vs-tape comparison
-    app.include_router(make_validation_router(store, app.state.jobs))
-    from .avatar import make_avatar_router  # send a LiDAR depth mesh to the Body avatar page (display only)
-    app.include_router(make_avatar_router(app.state.jobs))
+    readings = ReadingStore(store.data_dir.parent / "readings.json")
+    app.state.scans = ScanManager(store, store.data_dir.parent / "scan_jobs",
+                                  Path(results_dir or os.environ.get("DIGITALTRACK_RESULTS_DIR", DEFAULT_RESULTS)),
+                                  runner=scan_runner, inline=scans_inline)
+    app.include_router(make_readings_router(readings))
+    app.include_router(make_scans_router(app.state.scans, readings))
 
     def _call(fn, *a):
         try:
@@ -148,15 +113,19 @@ def create_app(data_dir: str | Path | None = None, *, serve_frontend: bool = Tru
     @app.delete("/api/uploads/{upload_id}", status_code=204)
     def discard(upload_id: str, permanently: bool = False):
         """Without `permanently`: discard an unfinished transfer only. With it: delete the upload (raw files
-        included) and every mesh made from it. The web page asks the user to confirm first."""
+        included) and the scan results of the recording it contains. The web page asks the user to confirm first."""
         if not permanently:
             return _call(store.discard, upload_id)
-        try:
-            app.state.jobs.delete_upload(upload_id)
-        except UploadNotFound:
-            raise HTTPException(404, "upload not found")
-        except ValueError as e:
-            raise HTTPException(409, str(e))
+        import shutil
+
+        from ..rgbd.stray import find_stray_dirs
+        from .scans import results_name
+        recs = find_stray_dirs(store.data_dir / upload_id / "extracted") if (store.data_dir / upload_id).is_dir() else []
+        _call(store.delete, upload_id)
+        for r in recs:
+            res = app.state.scans.results_root / results_name(r)
+            if res.is_dir() and app.state.scans.results_root.resolve() in res.resolve().parents:
+                shutil.rmtree(res, ignore_errors=True)
 
     if serve_frontend and FRONTEND_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")

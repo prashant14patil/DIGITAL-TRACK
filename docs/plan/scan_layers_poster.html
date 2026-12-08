@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scan Layers Poster</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Swiss minimal poster: paper grey ground, black hairlines, one accent blue */
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{background:#f2f2ef;color:#111;font-family:Inter,Arial,sans-serif;position:relative}
+svg{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.kick{position:absolute;left:120px;top:96px;font:500 18px "Inter Tight",Arial,sans-serif;color:#111;display:flex;gap:18px;align-items:center}
+.kick span{width:36px;height:2px;background:#1a3cff}
+h1{position:absolute;left:116px;top:150px;font:600 104px/0.95 "Inter Tight",Arial,sans-serif;letter-spacing:-.045em}
+h1 em{font-style:normal;color:#1a3cff}
+.body{position:absolute;left:120px;top:760px;width:470px;font-size:18px;line-height:1.5;color:#333}
+.note{position:absolute;left:120px;bottom:64px;width:520px;font-size:13px;line-height:1.5;color:#777;border-top:1px solid #c9c9c4;padding-top:12px}
+.lab{position:absolute;left:1500px;width:340px}
+.lab .t{font:600 22px/1.1 "Inter Tight",Arial,sans-serif;display:flex;gap:14px;align-items:baseline}
+.lab .t small{font:500 15px "Inter Tight",Arial,sans-serif;color:#9a9a94;width:14px}
+.lab .m{margin:6px 0 4px 28px;font:600 16px "Inter Tight",Arial,sans-serif;color:#1a3cff}
+.lab .d{margin-left:28px;font-size:14.5px;line-height:1.4;color:#666}
+</style>
+</head>
+<body>
+<svg id="art" viewBox="0 0 1920 1080"></svg>
+
+<div class="kick"><span></span>Tanita BCM + LiDAR 3D body scan</div>
+<h1>One scan.<br>Five layers.<br><em>One report.</em></h1>
+<p class="body">A standard LiDAR iPad records one 360° pass. Five layers turn it into a fitted 3D body with girths and posture, reported beside the body composition from the Tanita BCM.</p>
+<p class="note">Body composition comes only from the Tanita BCM; the scan adds shape, girths and posture. Every component is licensed for commercial use.</p>
+<div id="labels"></div>
+
+<script>
+{
+  const A = '#1a3cff';
+  const L = [
+    {t: 'Capture', m: 'LiDAR iPad, Stray Scanner', d: 'A 360° pass beside the BCM'},
+    {t: 'Reconstruct', m: 'Open3D', d: 'Depth frames fused into one clean body'},
+    {t: 'Fit', m: 'Anny body model, PyTorch', d: 'A rigged 3D avatar fitted to the scan'},
+    {t: 'Measure', m: 'Landmark girths, trimesh', d: 'Chest, waist, hip, posture, volumes'},
+    {t: 'Report', m: 'Tanita BCM', d: 'Composition beside shape and posture'}
+  ];
+  const cx = 1180, hw = 225, hh = 130, th = 10, step = 170, top = 70;
+  const P = a => a.map(p => p.map(v => +v.toFixed(1)).join(',')).join(' ');
+  const NS = 'vector-effect="non-scaling-stroke"';
+
+  // body outline (x 0..100, y 0..200), laid flat on a plate: head toward the back corner
+  const BODY = 'M44 29 L56 29 L58 35 Q70 37 74 44 L90 100 L84 103 L70 58 L68 100 Q68 110 66 120 L62 192 L54 192 L51 122 L49 122 L46 192 L38 192 L34 120 Q32 110 32 100 L30 58 L16 103 L10 100 L26 44 Q30 37 42 35 Z';
+  const s = .34, u0 = 30, v0 = 62;
+  const flat = inner => `<g transform="matrix(0 ${s} ${s} 0 ${u0} ${v0 - 50 * s})">${inner}</g>`;
+  const outline = (stroke, w = 1.3) => flat(`<circle cx="50" cy="16" r="11" fill="none" stroke="${stroke}" stroke-width="${w}" ${NS}/><path d="${BODY}" fill="none" stroke="${stroke}" stroke-width="${w}" ${NS}/>`);
+
+  let seed = 3; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const segD = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+  const inBody = (x, y) => Math.hypot(x - 50, y - 16) < 11 || (y > 27 && y < 37 && x > 44 && x < 56) || (y >= 36 && y <= 120 && Math.abs(x - 50) < (y < 50 ? 22 : 19)) || segD(x, y, 28, 46, 13, 101) < 5 || segD(x, y, 72, 46, 87, 101) < 5 || segD(x, y, 41, 120, 42, 190) < 6.5 || segD(x, y, 59, 120, 58, 190) < 6.5;
+  const dots = []; for (let y = 3; y < 196; y += 3.6) for (let x = 6; x < 94; x += 3.6) { const jx = x + (rnd() - .5) * 2.4, jy = y + (rnd() - .5) * 2.4; if (inBody(jx, jy)) dots.push([jx, jy]); }
+
+  const art = [
+    // capture: orbit, person seen from above, iPad and scan rays
+    `<circle cx="62" cy="62" r="25" fill="none" stroke="#111" stroke-width="1.2" stroke-dasharray="4 4" ${NS}/>
+     <path d="M83 48 l4 -2 l0 5" fill="none" stroke="#111" stroke-width="1.2" ${NS}/>
+     <ellipse cx="62" cy="62" rx="5" ry="9" fill="none" stroke="#111" stroke-width="1.3" ${NS}/><circle cx="62" cy="62" r="3" fill="#111"/>
+     <rect x="88" y="70" width="6" height="10" fill="${A}"/>
+     <path d="M88 72 L66 60 M88 78 L66 66" stroke="${A}" stroke-width="1" stroke-dasharray="2 3" ${NS}/>`,
+    // reconstruct: point cloud
+    flat(dots.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.05" fill="#111"/>`).join('')),
+    // fit: outline, mesh, skeleton
+    outline('#111') + flat(`<defs><clipPath id="bc"><circle cx="50" cy="16" r="11"/><path d="${BODY}"/></clipPath></defs>
+      <g clip-path="url(#bc)" stroke="#111" stroke-width=".5" ${NS} opacity=".55">${Array.from({length: 24}, (_, i) => `<line x1="0" y1="${6 + i * 8}" x2="100" y2="${6 + i * 8}" ${NS}/>`).join('')}${Array.from({length: 10}, (_, i) => `<line x1="${8 + i * 9}" y1="0" x2="${8 + i * 9}" y2="200" ${NS}/>`).join('')}</g>
+      <path d="M50 28 L50 112 M34 44 L66 44 M34 44 L14 100 M66 44 L86 100 M42 114 L58 114 M42 114 L42 188 M58 114 L58 188" stroke="${A}" stroke-width="1.6" fill="none" ${NS}/>
+      ${[[50,28],[34,44],[66,44],[14,100],[86,100],[50,112],[42,152],[58,152]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="${A}"/>`).join('')}`),
+    // measure: outline and three girth slices
+    outline('#111') + flat([[50, 'chest'], [86, 'waist'], [112, 'hip']].map(([y]) => `<line x1="14" y1="${y}" x2="86" y2="${y}" stroke="${A}" stroke-width="2" ${NS}/><line x1="14" y1="${y - 5}" x2="14" y2="${y + 5}" stroke="${A}" stroke-width="2" ${NS}/><line x1="86" y1="${y - 5}" x2="86" y2="${y + 5}" stroke="${A}" stroke-width="2" ${NS}/>`).join('')),
+    // report (on the blue plate): sheet with avatar, rows, composition ring
+    `<rect x="44" y="40" width="44" height="52" fill="none" stroke="#fff" stroke-width="1.4" ${NS}/>
+     <g transform="matrix(0 .12 .12 0 50 58)"><path d="${BODY}" fill="#fff"/><circle cx="50" cy="16" r="11" fill="#fff"/></g>
+     ${[0,1,2,3].map(i => `<line x1="${52 + i * 6}" y1="70" x2="${52 + i * 6}" y2="${86 - i * 3}" stroke="#fff" stroke-width="1.4" ${NS}/>`).join('')}
+     <circle cx="78" cy="78" r="6" fill="none" stroke="#fff" stroke-width="1.4" ${NS}/><path d="M78 72 A6 6 0 0 1 84 78" fill="none" stroke="#fff" stroke-width="3" ${NS}/>`
+  ];
+
+  let g = '';
+  for (let k = L.length - 1; k >= 0; k--) {
+    const y = top + k * step, blue = k === 4;
+    const T = [[cx, y], [cx + hw, y + hh], [cx, y + 2 * hh], [cx - hw, y + hh]];
+    const Lf = [[cx - hw, y + hh], [cx, y + 2 * hh], [cx, y + 2 * hh + th], [cx - hw, y + hh + th]];
+    const Rf = [[cx, y + 2 * hh], [cx + hw, y + hh], [cx + hw, y + hh + th], [cx, y + 2 * hh + th]];
+    g += `<polygon points="${P(Lf)}" fill="${blue ? '#1330cc' : '#e4e4df'}" stroke="#111" stroke-width="1"/>`;
+    g += `<polygon points="${P(Rf)}" fill="${blue ? '#0f27a8' : '#d6d6d0'}" stroke="#111" stroke-width="1"/>`;
+    g += `<polygon points="${P(T)}" fill="${blue ? A : '#fff'}" fill-opacity="${blue ? 1 : .86}" stroke="#111" stroke-width="1.1"/>`;
+    g += `<g transform="matrix(${hw / 100} ${hh / 100} ${-hw / 100} ${hh / 100} ${cx} ${y})">${art[k]}</g>`;
+    // leader from the right corner
+    const ly = y + hh;
+    g += `<circle cx="${cx + hw}" cy="${ly}" r="3.5" fill="#111"/><line x1="${cx + hw}" y1="${ly}" x2="1478" y2="${ly}" stroke="#111" stroke-width="1"/>`;
+    L[k].ly = ly;
+  }
+  // ground line under the stack
+  const gy = top + 4 * step + 2 * hh + th + 34;
+  g += `<line x1="${cx - hw - 40}" y1="${gy}" x2="${cx + hw + 40}" y2="${gy}" stroke="#c9c9c4" stroke-width="1"/>`;
+  document.getElementById('art').innerHTML = g;
+
+  document.getElementById('labels').innerHTML = L.map((l, k) => `<div class="lab" style="top:${l.ly - 13}px"><div class="t"><small>${k + 1}</small>${l.t}</div><div class="m">${l.m}</div><div class="d">${l.d}</div></div>`).join('');
+}
+</script>
+</body>
+</html>

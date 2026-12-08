@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scan Layers Poster</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{font-family:Montserrat,Arial,sans-serif;color:#fff;position:relative;
+  background:radial-gradient(760px 620px at 990px 560px,rgba(64,160,255,.28),transparent 70%),
+             radial-gradient(600px 500px at 8% 100%,rgba(60,199,217,.16),transparent 70%),
+             linear-gradient(135deg,#06122b,#0a1f4d 55%,#081739)}
+.iso{position:absolute;inset:0;opacity:.07;background:
+  repeating-linear-gradient(30deg,#9cc8ff 0 1px,transparent 1px 46px),
+  repeating-linear-gradient(-30deg,#9cc8ff 0 1px,transparent 1px 46px);
+  mask-image:radial-gradient(900px 700px at 990px 540px,#000,transparent 80%)}
+svg.stack{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.left{position:absolute;left:80px;top:64px;width:560px}
+.kick{font-size:22px;font-weight:700;color:#6fe3ec}
+h1{font-size:60px;white-space:nowrap;font-weight:900;line-height:1.02;letter-spacing:-.02em;margin-top:12px}
+h1 span{background:linear-gradient(90deg,#7ef0ee,#58a8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.intro{margin-top:18px;font-size:20px;line-height:1.45;color:#b9c8e0;font-weight:500}
+.ben{margin-top:26px;display:grid;gap:14px}
+.ben div{display:grid;grid-template-columns:40px minmax(0,1fr);gap:14px;align-items:center;font-size:17px;line-height:1.35;color:#b9c8e0;font-weight:500}
+.ben b{color:#fff;display:block;font-size:18px}
+.ben i{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#3cc7d9,#2f7ae6);box-shadow:0 0 22px rgba(80,180,255,.5)}
+.card{position:absolute;left:80px;top:650px;width:560px;padding:18px 22px 20px;border-radius:22px;background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.04));border:1.5px solid rgba(255,255,255,.16);box-shadow:0 24px 50px rgba(0,0,0,.35)}
+.card .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.card .hd b{font-size:19px;font-weight:800}
+.card .hd span{font-size:12.5px;font-weight:700;color:#9fb3cf;border:1.5px solid rgba(255,255,255,.2);border-radius:99px;padding:3px 10px}
+.card .bd{display:grid;grid-template-columns:76px minmax(0,1fr) 112px;gap:18px;align-items:center}
+.gr{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px 10px;align-items:center;font-size:14px;font-weight:700;color:#d5e2f3}
+.gr i{display:block;height:10px;border-radius:5px;background:rgba(255,255,255,.12);position:relative;overflow:hidden}
+.gr i::after{content:"";position:absolute;inset:0;width:var(--w);border-radius:5px;background:linear-gradient(90deg,#7ef0ee,#58a8ff);box-shadow:0 0 10px rgba(126,240,238,.6)}
+.dn{text-align:center;font-size:12.5px;font-weight:700;color:#d5e2f3;line-height:1.25}
+.foot{position:absolute;left:80px;bottom:34px;width:620px;font-size:14px;line-height:1.4;color:#8ea3c2;font-weight:500}
+.foot b{color:#cfe0f5}
+.lab{position:absolute;left:1300px;width:540px;display:flex;align-items:center;gap:20px}
+.n{flex:none;width:60px;height:60px;border-radius:50%;font-weight:900;font-size:27px;display:grid;place-items:center;color:#06122b}
+.txt h3{font-size:27px;font-weight:800;line-height:1.1}
+.tag{display:inline-flex;align-items:baseline;gap:8px;margin:9px 0 8px;padding:6px 15px;border-radius:99px;font-size:17px;font-weight:800;white-space:nowrap;color:#06122b}
+.tag i{font-style:normal;font-weight:600;font-size:14px;opacity:.75}
+.txt p{font-size:16.5px;line-height:1.42;color:#b9c8e0;font-weight:500}
+.txt p b{color:#fff}
+</style>
+</head>
+<body>
+<div class="iso"></div>
+<svg class="stack" id="stack" viewBox="0 0 1920 1080"></svg>
+
+<div class="left">
+  <div class="kick">Tanita BCM + LiDAR 3D body scan</div>
+  <h1>From one scan<br>to <span>one complete<br>body report</span></h1>
+  <p class="intro">Five layers turn an iPad scan into 3D shape, girths and posture, reported right beside BCM body composition.</p>
+  <div class="ben">
+    <div><i><svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 15h16M5 15V9h12v6M8 9V5h6v4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg></i><span><b>The BCM stays the core</b>The scan adds shape and posture to every visit.</span></div>
+    <div><i><svg width="22" height="22" viewBox="0 0 22 22"><rect x="4" y="10" width="14" height="9" rx="2" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M7 10V7a4 4 0 0 1 8 0" fill="none" stroke="#fff" stroke-width="2.2"/></svg></i><span><b>Open licences</b>No yearly body-model fees.</span></div>
+    <div><i><svg width="22" height="22" viewBox="0 0 22 22"><rect x="3" y="5" width="16" height="10" rx="2" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M7 19h8M11 15v4" stroke="#fff" stroke-width="2.2"/></svg></i><span><b>Data stays local</b>Processed on your own laptop or server.</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="hd"><b>The report</b><span>illustrative</span></div>
+  <div class="bd">
+    <svg viewBox="0 0 76 140" width="76" height="140" aria-hidden="true">
+      <defs><linearGradient id="av" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ef0ee"/><stop offset="1" stop-color="#2f7ae6"/></linearGradient></defs>
+      <g transform="translate(3 2) scale(.7)"><circle cx="50" cy="16" r="11" fill="url(#av)"/><path d="M44 29 L56 29 L58 35 Q70 37 74 44 L90 100 L84 103 L70 58 L68 100 Q68 110 66 120 L62 192 L54 192 L51 122 L49 122 L46 192 L38 192 L34 120 Q32 110 32 100 L30 58 L16 103 L10 100 L26 44 Q30 37 42 35 Z" fill="url(#av)"/>
+      <g fill="none" stroke="#ffb547" stroke-width="4"><ellipse cx="50" cy="50" rx="27" ry="6"/><ellipse cx="50" cy="84" rx="23" ry="6"/><ellipse cx="50" cy="112" rx="25" ry="6"/></g></g>
+    </svg>
+    <div class="gr">
+      <span>Chest</span><i style="--w:78%"></i>
+      <span>Waist</span><i style="--w:62%"></i>
+      <span>Hip</span><i style="--w:70%"></i>
+      <span>Posture</span><i style="--w:88%"></i>
+    </div>
+    <div class="dn">
+      <svg viewBox="0 0 80 80" width="84" height="84" aria-hidden="true">
+        <circle cx="40" cy="40" r="30" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="12"/>
+        <circle cx="40" cy="40" r="30" fill="none" stroke="#58a8ff" stroke-width="12" stroke-dasharray="70 189" transform="rotate(-90 40 40)"/>
+        <circle cx="40" cy="40" r="30" fill="none" stroke="#7ef0ee" stroke-width="12" stroke-dasharray="85 189" stroke-dashoffset="-72" transform="rotate(-90 40 40)"/>
+        <circle cx="40" cy="40" r="30" fill="none" stroke="#ffb547" stroke-width="12" stroke-dasharray="28 189" stroke-dashoffset="-159" transform="rotate(-90 40 40)"/>
+      </svg>
+      <div>Body composition<br>from Tanita BCM</div>
+    </div>
+  </div>
+</div>
+
+<p class="foot"><b>Body composition comes only from the Tanita BCM.</b> The scan adds 3D shape, girths and posture. Every component is licensed for commercial use.</p>
+
+<div id="labels"></div>
+
+<script>
+{
+  const L = [
+    {name: 'CAPTURE', t: '360° body scan', tag: 'LiDAR iPad', sub: 'Stray Scanner', p: 'One pass with a <b>standard LiDAR iPad</b>, right next to the BCM.', c: ['#7ef0ee', '#33c2d6']},
+    {name: '3D BODY', t: 'Clean 3D body', tag: 'Open3D', sub: 'point-cloud fusion', p: 'Depth frames fused into <b>one clean 360° body</b>; background removed automatically.', c: ['#62d2ff', '#2a9fe6']},
+    {name: 'AVATAR', t: 'Personal 3D avatar', tag: 'Anny', sub: 'NAVER LABS + PyTorch', p: 'A <b>smooth, rigged avatar</b> fitted to each person. Open licence, no yearly model fees.', c: ['#5aa9ff', '#2b74e2']},
+    {name: 'MEASURE', t: 'Body measurements', tag: 'Landmark girths', sub: 'trimesh', p: '<b>Chest, waist and hip girths</b>, posture and segment volumes at fixed landmarks.', c: ['#6390ff', '#2d5bd6']},
+    {name: 'REPORT', t: 'One combined report', tag: 'Tanita BCM', sub: '+ 3D scan', p: '<b>Body composition beside 3D shape</b> and posture, as a dashboard or PDF.', c: ['#7b86ff', '#3442c0']}
+  ];
+  const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); const ch = s => Math.min(255, Math.round(((n >> s) & 255) * f)); return `rgb(${ch(16)},${ch(8)},${ch(0)})`; };
+  const cx = 990, hw = 240, hh = 139, th = 26, step = 176, top = 24, slope = hh / hw;
+  const P = a => a.map(p => p.map(v => +v.toFixed(1)).join(',')).join(' ');
+
+  let seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const segD = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+  const inBody = (x, y) => Math.hypot(x - 50, y - 16) < 11 || (y > 27 && y < 37 && x > 44 && x < 56) || (y >= 36 && y <= 120 && Math.abs(x - 50) < (y < 50 ? 22 : 19)) || segD(x, y, 28, 46, 13, 101) < 5 || segD(x, y, 72, 46, 87, 101) < 5 || segD(x, y, 41, 120, 42, 190) < 6.5 || segD(x, y, 59, 120, 58, 190) < 6.5;
+  const pts = []; for (let y = 4; y < 194; y += 3.6) for (let x = 6; x < 94; x += 3.6) { const jx = x + (rnd() - .5) * 2.6, jy = y + (rnd() - .5) * 2.6; if (inBody(jx, jy)) pts.push([jx, jy]); }
+
+  const BODY = `M44 29 L56 29 L58 35 Q70 37 74 44 L90 100 L84 103 L70 58 L68 100 Q68 110 66 120 L62 192 L54 192 L51 122 L49 122 L46 192 L38 192 L34 120 Q32 110 32 100 L30 58 L16 103 L10 100 L26 44 Q30 37 42 35 Z`;
+  const fig = (bx, by, hgt, inner) => { const s = hgt / 196; return `<g transform="translate(${(bx - 50 * s).toFixed(1)} ${(by - 194 * s).toFixed(1)}) scale(${s.toFixed(4)})">${inner}</g>`; };
+  const pad = (x, y, rx, op = .22) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${(rx * slope).toFixed(1)}" fill="#fff" opacity="${op}"/><ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${(rx * slope).toFixed(1)}" fill="none" stroke="#fff" stroke-width="2" opacity=".75"/>`;
+  const H = 116;
+
+  const scenes = [
+    (y) => { const by = y + 2 * hh - 62, px = cx - 12; return `
+      <ellipse cx="${px}" cy="${by}" rx="74" ry="${(74 * slope).toFixed(1)}" fill="none" stroke="#fff" stroke-width="2.6" stroke-dasharray="9 8" opacity=".9"/>
+      <path d="M${px + 46} ${by + 36} q 20 -6 24 -24" fill="none" stroke="#fff" stroke-width="3"/><path d="M${px + 64} ${by + 14} l 8 -3 l 3 9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+      ${pad(px, by, 34, .25)}
+      <polygon points="${px + 118},${by - 96} ${px + 6},${by - 150} ${px + 6},${by - 4}" fill="#fff" opacity=".22"/>
+      <g filter="url(#glow)">${fig(px, by, 150, `<circle cx="50" cy="16" r="11" fill="#fff"/><path d="${BODY}" fill="#fff"/>`)}</g>
+      <g transform="translate(${px + 108} ${by - 128}) rotate(-6)" filter="url(#glow)"><rect width="42" height="60" rx="7" fill="#fff"/><rect x="4" y="5" width="34" height="50" rx="4" fill="#0a1f4d"/><circle cx="21" cy="13" r="4" fill="#7ef0ee"/></g>`; },
+    (y) => { const by = y + 2 * hh - 38, s = H / 196; return `
+      ${pad(cx, by, 56, .28)}
+      <g filter="url(#glow)" transform="translate(${(cx - 50 * s).toFixed(1)} ${(by - 194 * s).toFixed(1)}) scale(${s.toFixed(4)})">${pts.map(([x, yy]) => `<circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="${(1.9 + rnd() * 1.4).toFixed(2)}" fill="#fff" opacity="${(.6 + rnd() * .4).toFixed(2)}"/>`).join('')}</g>`; },
+    (y) => { const by = y + 2 * hh - 38; return `
+      ${pad(cx, by, 46)}
+      <g filter="url(#glow)">${fig(cx, by, H, `<defs><clipPath id="bc"><circle cx="50" cy="16" r="11"/><path d="${BODY}"/></clipPath></defs>
+        <circle cx="50" cy="16" r="11" fill="#eef6ff"/><path d="${BODY}" fill="#eef6ff"/>
+        <g clip-path="url(#bc)" stroke="#2b74e2" stroke-width="1.6" opacity=".75">${Array.from({length: 26}, (_, i) => `<path d="M0 ${5 + i * 7.5} Q50 ${10 + i * 7.5} 100 ${5 + i * 7.5}" fill="none"/>`).join('')}${Array.from({length: 9}, (_, i) => `<line x1="${14 + i * 9}" y1="0" x2="${14 + i * 9}" y2="200"/>`).join('')}</g>
+        <path d="M50 28 L50 112 M34 44 L66 44 M34 44 L14 100 M66 44 L86 100 M42 114 L58 114 M42 114 L42 188 M58 114 L58 188" stroke="#ff7a59" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <g fill="#ff7a59">${[[50,28],[34,44],[66,44],[24,72],[76,72],[14,100],[86,100],[50,112],[42,114],[58,114],[42,152],[58,152]].map(([x, yy]) => `<circle cx="${x}" cy="${yy}" r="6"/>`).join('')}</g>`)}</g>`; },
+    (y) => { const by = y + 2 * hh - 38, s = H / 196; return `
+      ${pad(cx, by, 46)}
+      <g filter="url(#glow)">${fig(cx, by, H, `<circle cx="50" cy="16" r="11" fill="#eef6ff"/><path d="${BODY}" fill="#eef6ff"/>
+        <line x1="50" y1="-10" x2="50" y2="194" stroke="#2d5bd6" stroke-width="2.5" stroke-dasharray="7 6" opacity=".7"/>
+        ${[[50,30],[84,26],[112,28]].map(([yy, rx]) => `<ellipse cx="50" cy="${yy}" rx="${rx}" ry="8" fill="none" stroke="#ffb547" stroke-width="5"/>`).join('')}`)}</g>
+      <g font-family="Montserrat" font-weight="800" font-size="15" fill="#fff">
+        ${[['chest', 50], ['waist', 84], ['hip', 112]].map(([t, yy]) => { const ty = by - 194 * s + yy * s; return `<line x1="${cx + 22}" y1="${ty.toFixed(1)}" x2="${cx + 46}" y2="${ty.toFixed(1)}" stroke="#ffb547" stroke-width="1.6"/><text x="${cx + 52}" y="${(ty + 5).toFixed(1)}">${t}</text>`; }).join('')}</g>`; },
+    (y) => { const m = `matrix(${(hw / 100).toFixed(3)} ${(hh / 100).toFixed(3)} ${(-hw / 100).toFixed(3)} ${(hh / 100).toFixed(3)} ${cx} ${y})`; const by = y + 2 * hh - 52; return `
+      <g transform="${m}">
+        <rect x="42" y="46" width="40" height="50" rx="2" fill="#000" opacity=".25" transform="translate(2.5 2.5)"/>
+        <rect x="42" y="46" width="40" height="50" rx="2" fill="#fff"/>
+        <rect x="42" y="46" width="40" height="6" fill="#ff7a59"/>
+        <path d="M52 59 h6 v4 h-6z M49 64 h12 v14 h-12z M51 78 h3 v10 h-3z M56 78 h3 v10 h-3z" fill="#2b74e2"/>
+        ${[57,63,69,75].map((yy, i) => `<rect x="65" y="${yy}" width="13" height="2.6" rx="1.3" fill="#dbe7f3"/><rect x="65" y="${yy}" width="${[11,8,10,6][i]}" height="2.6" rx="1.3" fill="${i < 2 ? '#2a9fe6' : '#ff7a59'}"/>`).join('')}
+        <rect x="48" y="88" width="30" height="3" rx="1.5" fill="#dbe7f3"/>
+      </g>
+      <g transform="translate(${cx + 118} ${by})" filter="url(#glow)">
+        <path d="M-40 0 L0 -23 L40 0 L0 23 Z" fill="#fff"/><path d="M-40 0 L0 23 L0 30 L-40 7 Z" fill="#cfdceb"/><path d="M0 23 L40 0 L40 7 L0 30 Z" fill="#a9bdd6"/>
+        <path d="M-26 -2 L-12 -10 L-2 -4 L-16 4 Z M2 -4 L16 -12 L26 -6 L12 2 Z" fill="#9fb3cf"/>
+        <rect x="-5" y="-108" width="10" height="96" fill="#fff"/><rect x="0" y="-108" width="5" height="96" fill="#cfdceb"/>
+        <g transform="translate(0 -118)"><path d="M-28 -10 L0 -23 L28 -10 L0 3 Z" fill="#fff"/><path d="M-28 -10 L0 3 L0 14 L-28 1 Z" fill="#dbe7f3"/><path d="M0 3 L28 -10 L28 1 L0 14 Z" fill="#b5c6da"/><path d="M-15 -10 L0 -17 L15 -10 L0 -3 Z" fill="#ff7a59"/></g>
+        <path d="M-28 -118 l-13 32 M28 -118 l13 32" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+      </g>`; }
+  ];
+
+  let s = `<defs>
+    <radialGradient id="sh"><stop offset="0" stop-color="#3fa0ff" stop-opacity=".45"/><stop offset="1" stop-color="#3fa0ff" stop-opacity="0"/></radialGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="6" result="b"/><feFlood flood-color="#bfe9ff" flood-opacity=".75"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    ${L.map((l, k) => `<linearGradient id="t${k}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${l.c[0]}"/><stop offset="1" stop-color="${l.c[1]}"/></linearGradient>
+      <filter id="sg${k}" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="${l.c[1]}" flood-opacity=".55"/></filter>`).join('')}
+  </defs>`;
+  const yb = top + 4 * step;
+  s += `<ellipse cx="${cx}" cy="${yb + 2 * hh + th + 10}" rx="${hw * 1.3}" ry="46" fill="url(#sh)"/>`;
+  const lines = [];
+  for (let k = L.length - 1; k >= 0; k--) {
+    const y = top + k * step, c = L[k].c;
+    const T = [[cx, y], [cx + hw, y + hh], [cx, y + 2 * hh], [cx - hw, y + hh]];
+    const Lf = [[cx - hw, y + hh], [cx, y + 2 * hh], [cx, y + 2 * hh + th], [cx - hw, y + hh + th]];
+    const Rf = [[cx, y + 2 * hh], [cx + hw, y + hh], [cx + hw, y + hh + th], [cx, y + 2 * hh + th]];
+    s += `<g filter="url(#sg${k})"><polygon points="${P(Lf)}" fill="${shade(c[1], .78)}"/><polygon points="${P(Rf)}" fill="${shade(c[1], .58)}"/><polygon points="${P(T)}" fill="url(#t${k})"/></g>`;
+    s += `<polygon points="${P(T)}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.4"/>`;
+    s += `<polyline points="${P([[cx - hw, y + hh], [cx, y + 2 * hh], [cx + hw, y + hh]])}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="2"/>`;
+    s += `<text transform="matrix(1 ${slope.toFixed(4)} 0 1 ${cx - hw + 40} ${(y + hh + 40 * slope + th / 2 + 7).toFixed(1)})" font-family="Montserrat" font-weight="900" font-size="19" letter-spacing="3" fill="#fff" fill-opacity=".95">${L[k].name}</text>`;
+    s += `<text transform="matrix(1 ${(-slope).toFixed(4)} 0 1 ${cx + 30} ${(y + 2 * hh - 30 * slope + th / 2 + 7).toFixed(1)})" font-family="Montserrat" font-weight="900" font-size="19" fill="#fff" fill-opacity=".85">${k + 1}</text>`;
+    s += scenes[k](y);
+    const fx = cx + 150, ly = y + 2 * hh - 150 * slope + th / 2;
+    lines.push(`<line x1="${fx}" y1="${ly.toFixed(1)}" x2="1292" y2="${ly.toFixed(1)}" stroke="${c[0]}" stroke-width="2.5" opacity=".9"/><circle cx="${fx}" cy="${ly.toFixed(1)}" r="7" fill="#0a1f4d" stroke="${c[0]}" stroke-width="3"/>`);
+    L[k].ly = ly;
+  }
+  s += lines.join('');
+  document.getElementById('stack').innerHTML = s;
+
+  document.getElementById('labels').innerHTML = L.map((l, k) => `
+    <div class="lab">
+      <div class="n" style="background:linear-gradient(135deg,${l.c[0]},${l.c[1]});box-shadow:0 0 0 6px rgba(255,255,255,.08),0 0 26px ${l.c[1]}">${k + 1}</div>
+      <div class="txt"><h3>${l.t}</h3><span class="tag" style="background:linear-gradient(90deg,${l.c[0]},${l.c[1]})">${l.tag}<i>${l.sub}</i></span><p>${l.p}</p></div>
+    </div>`).join('');
+  document.querySelectorAll('.lab').forEach((el, k) => { el.style.top = (L[k].ly - el.offsetHeight / 2) + 'px'; });
+}
+</script>
+</body>
+</html>

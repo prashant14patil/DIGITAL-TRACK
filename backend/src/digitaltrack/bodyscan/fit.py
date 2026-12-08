@@ -27,16 +27,24 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-FIT_VERSION = "bodyscan-anny-fit-0.2"  # 0.2: priors 1000x weaker, model->scan term off (synthetic girth bias)
+FIT_VERSION = "bodyscan-anny-fit-0.7"  # 0.2: priors 1000x weaker, model->scan term off (synthetic girth bias)
+# 0.3: pelvis (root), clavicles and knees free too, for posture; rest skeleton (same shape, zero pose) returned
+# 0.4: twist about each bone's own long axis penalised (0.3 twisted the left leg 55 deg at the hip and 85 deg at the
+#      knee, cancelling out: invisible in the outline, so unconstrained by the scan)
+# 0.5: optional front hint (frontal faces in the RGB keyframes, facing.py) chooses among the heading starts
+# 0.6: floor contact: each posed body's lowest point is pulled to the stage-5 floor (z = 0). Without it the 12-02 fit
+#      put the feet 16-27 cm below the floor (fitted height 2.03 m for a 1.75 m tall scan)
 PHENOTYPES = ("gender", "age", "muscle", "weight", "height", "proportions")
 BASE_BONES = ("upperarm01.L", "upperarm01.R", "lowerarm01.L", "lowerarm01.R", "upperleg01.L", "upperleg01.R",
               "spine03", "neck01")
+POSE_BONES = BASE_BONES + ("root", "clavicle.L", "clavicle.R", "lowerleg01.L", "lowerleg01.R")
 GROUP_BONES = ("upperarm01.L", "upperarm01.R", "lowerarm01.L", "lowerarm01.R")
 
 
 @dataclass(frozen=True)
 class FitParams:
     groups: int = 9
+    pose_bones: tuple = POSE_BONES  # bones with a shared fitted rotation (BASE_BONES = fit 0.2)
     points_per_frame: int = 800
     iters: int = 500
     warmup_iters: int = 80
@@ -46,6 +54,13 @@ class FitParams:
     lr: float = 0.02
     huber_m: float = 0.01
     support_m: float = 0.05
+    trim_scan_m: float = 0.03  # fit 0.7; >0: scan points farther than this from the current body are left out of the scan-to-body
+    #                           terms (outliers such as doubled surfaces then stop pulling the surface outwards).
+    #                           2026-12-08, 7 stage-5 runs of one recording: girth SD 3.9/4.0/2.7 -> 2.0/2.0/1.4 cm
+    #                           (waist/hip/chest), volume SD 6.1 -> 2.5 L; docs/bodyscan_pipeline.md "Processing spread"
+    trim_start: float = 0.4  # fraction of iters by which the trim distance has reached trim_scan_m
+    trim_from_m: float = 0.0  # >0: trim distance shrinks linearly from this (iteration 0) to trim_scan_m (trim_start);
+    #                           0: no trimming before trim_start
     w_point_to_point: float = 0.2
     w_model_to_scan: float = 0.0  # off: on synthetic Anny it biased girths ~-1 cm (with) vs -0.5 cm (without)
     # priors are relative to the data term (Huber in metres: a 2 mm residual costs ~2e-4); v0.1 used weights
@@ -55,6 +70,8 @@ class FitParams:
     w_group_rigid_rot_prior: float = 5e-4
     w_group_rigid_t_prior: float = 0.05  # per m^2
     w_pheno_prior: float = 5e-7
+    w_floor_contact: float = 10.0  # (lowest z)^2 per posed body: 0.001 at 1 cm, 0.7 at 27 cm
+    w_twist_prior: float = 1e-2  # rotation about a bone's own long axis (root excepted); ~1 cm Huber cost at 1 rad
     max_scale: float = 0.10
     device: str = "cpu"
     seed: int = 0
@@ -99,7 +116,7 @@ class AnnyBody:
         self.faces = torch.as_tensor(np.asarray(model.faces), dtype=torch.long, device=p.device)
         labels = list(model.bone_labels)
         self.labels = labels
-        self.base_idx = [labels.index(b) for b in BASE_BONES]
+        self.base_idx = [labels.index(b) for b in p.pose_bones]
         self.group_idx = [labels.index(b) for b in GROUP_BONES]
         with torch.no_grad():
             out = model(pose_parameters=torch.eye(4, device=p.device).repeat(1, model.bone_count, 1, 1),
@@ -112,12 +129,40 @@ class AnnyBody:
         eyes = (heads[labels.index("eye.L")] + heads[labels.index("eye.R")]) / 2
         f = eyes[:2] - heads[labels.index("neck01")][:2]
         self.front_yaw_rest = math.atan2(f[1], f[0])  # heading of Anny's face in its rest frame (after P)
+        self.twist_axis = self._twist_axes(model, labels)
+
+    def _twist_axes(self, model, labels) -> list[int | None]:
+        """Per pose bone, the local rotation axis that moves the joints below it least (its long axis): found by
+        rotating 0.3 rad about each axis on the rest body. None for the root (no long axis)."""
+        import torch
+        d = self.p.device
+        pk = {k: torch.full((1,), 0.5, device=d) for k in model.phenotype_labels}
+        eye = torch.eye(4, device=d).repeat(1, model.bone_count, 1, 1)
+        with torch.no_grad():
+            h0 = model(pose_parameters=eye, phenotype_kwargs=pk)["bone_poses"][0, :, :3, 3]
+            axes = []
+            for b in self.p.pose_bones:
+                if b == "root":
+                    axes.append(None)
+                    continue
+                bi = labels.index(b)
+                moved = []
+                for ax in range(3):
+                    r = torch.zeros(3, device=d)
+                    r[ax] = 0.3
+                    import roma
+                    pose = eye.clone()
+                    pose[0, bi, :3, :3] = roma.rotvec_to_rotmat(r)
+                    h = model(pose_parameters=pose, phenotype_kwargs=pk)["bone_poses"][0, :, :3, 3]
+                    moved.append(float((h - h0).norm(dim=-1).sum()))
+                axes.append(int(np.argmin(moved)))
+        return axes
 
     def init_theta(self, groups: int, yaw0: float, t0) -> dict:
         import torch
         d = self.p.device
         return {"pheno": torch.zeros(len(PHENOTYPES), device=d, requires_grad=True),
-                "base_rot": torch.zeros(len(BASE_BONES), 3, device=d, requires_grad=True),
+                "base_rot": torch.zeros(len(self.p.pose_bones), 3, device=d, requires_grad=True),
                 "yaw": torch.tensor(float(yaw0), device=d, requires_grad=True),
                 "scale": torch.tensor(0.0, device=d, requires_grad=True),
                 "t": torch.tensor([float(t0[0]), float(t0[1]), 0.0], device=d, requires_grad=True),
@@ -170,7 +215,8 @@ class AnnyBody:
         return v, b, ph, s
 
 
-def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=None, log=print) -> dict:
+def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=None, log=print,
+        front_hint_deg: float | None = None) -> dict:
     """`frames`: per keyframe (angular order) an (N, 3) point array in the keyframe-0 floor frame (z up, metres).
     `camera_xy`: camera position in that frame (the floor-frame origin is below the camera)."""
     import torch
@@ -201,15 +247,23 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
         a = x.abs()
         return torch.where(a < p.huber_m, 0.5 * a ** 2 / p.huber_m, a - 0.5 * p.huber_m)
 
-    def assign(v_np):
+    def _trim_at(frac):
+        if p.trim_scan_m <= 0 or frac >= p.trim_start:
+            return p.trim_scan_m
+        if p.trim_from_m <= 0:
+            return 0.0
+        return p.trim_from_m + (p.trim_scan_m - p.trim_from_m) * frac / p.trim_start
+
+    def assign(v_np, trim):
         out = []
         for g in range(G):
             tm = cKDTree(v_np[g])
-            _, i_s2m = tm.query(pts[g])
+            d_s2m, i_s2m = tm.query(pts[g])
+            sel = np.nonzero(d_s2m < trim)[0] if trim > 0 else np.arange(len(pts[g]))
             dist, i_m2s = trees[g].query(v_np[g])
             keep = dist < p.support_m
-            out.append((torch.tensor(i_s2m, device=p.device), torch.tensor(i_m2s[keep], device=p.device),
-                        torch.tensor(np.nonzero(keep)[0], device=p.device)))
+            out.append((torch.tensor(i_s2m[sel], device=p.device), torch.tensor(i_m2s[keep], device=p.device),
+                        torch.tensor(np.nonzero(keep)[0], device=p.device), torch.tensor(sel, device=p.device)))
         return out
 
     def loss_fn(theta, a):
@@ -217,14 +271,18 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
         n = _vertex_normals(v, body.faces)
         tot = 0.0
         for g in range(G):
-            i_s2m, i_m2s, keep = a[g]
-            dv = pts_t[g] - v[g, i_s2m]
+            i_s2m, i_m2s, keep, sel = a[g]
+            dv = pts_t[g][sel] - v[g, i_s2m]
             l_pl = hub((dv * n[g, i_s2m]).sum(-1)).mean()
             l_pp = hub(dv.norm(dim=-1)).mean()
             l_m2s = hub((v[g, keep] - pts_t[g][i_m2s]).norm(dim=-1)).mean() if len(keep) else 0.0
             tot = tot + l_pl + p.w_point_to_point * l_pp + p.w_model_to_scan * l_m2s
         loss = tot / G
+        zmin = v[..., 2].min(dim=1).values  # (G,) lowest point (a soft-min would sit ~2 cm low: many foot vertices)
+        loss = loss + p.w_floor_contact * (zmin ** 2).mean()
         loss = loss + p.w_base_rot_prior * (theta["base_rot"] ** 2).sum()
+        loss = loss + p.w_twist_prior * sum(theta["base_rot"][k, a] ** 2 for k, a in enumerate(body.twist_axis)
+                                            if a is not None)
         loss = loss + p.w_group_rot_prior * (theta["g_rot"] ** 2).sum() / G
         loss = loss + p.w_group_rigid_rot_prior * (theta["g_rigid_rot"] ** 2).sum() / G
         loss = loss + p.w_group_rigid_t_prior * (theta["g_rigid_t"] ** 2).sum() / G
@@ -242,7 +300,8 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
             if it % p.reassign == 0:
                 with torch.no_grad():
                     v, *_ = body.build(theta)
-                a = assign(v.cpu().numpy())
+                # trim only once the pose has settled: earlier, true points (arms not yet rotated in) are far away
+                a = assign(v.cpu().numpy(), _trim_at(it / total))
             opt.zero_grad()
             loss = loss_fn(theta, a)
             loss.backward()
@@ -252,21 +311,44 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
             opt.step()
         return theta, float(loss.detach())
 
+    def front_deg(theta):
+        return math.degrees(float(theta["yaw"].detach()) + body.front_yaw_rest)
+
+    def off(a, b):
+        return abs((a - b + 180) % 360 - 180)
+
     starts = []
     for k in range(4):
         yaw0 = yaw_face_cam + k * math.pi / 2
-        _, loss = run(yaw0, p.warmup_iters, p.iters)
-        starts.append({"yaw_deg": round(math.degrees(yaw0) % 360, 1), "faces_camera_at_kf0": k == 0,
-                       "loss": round(loss, 6)})
+        th_k, loss = run(yaw0, p.warmup_iters, p.iters)
+        st = {"yaw_deg": round(math.degrees(yaw0) % 360, 1), "faces_camera_at_kf0": k == 0,
+              "loss": round(loss, 6), "front_deg_after_warmup": round(front_deg(th_k), 1)}
+        if front_hint_deg is not None:
+            st["off_face_front_deg"] = round(off(front_deg(th_k), front_hint_deg), 1)
+        starts.append(st)
         log(f"stage 6: heading start {k}: loss {loss:.5f}")
+    heading = {"source": "lowest loss", "face_front_deg": front_hint_deg}
     best = min(range(4), key=lambda k: starts[k]["loss"])
+    if front_hint_deg is not None:
+        agree = [k for k in range(4) if starts[k]["off_face_front_deg"] <= 60.0]
+        if agree:
+            best = min(agree, key=lambda k: starts[k]["loss"])
+            heading["source"] = "face (lowest loss among starts whose front is within 60 deg of the face direction)"
+        else:
+            heading["source"] = "lowest loss; NO start agrees with the face direction"
     theta, loss = run(yaw_face_cam + best * math.pi / 2, p.iters, p.iters)
+    heading["fitted_front_deg"] = round(front_deg(theta), 1)
+    if front_hint_deg is not None:
+        heading["fitted_front_off_face_deg"] = round(off(front_deg(theta), front_hint_deg), 1)
     log(f"stage 6: fitted, loss {loss:.5f}")
 
     with torch.no_grad():
         vg, _, ph, s = body.build(theta)
         vn, bn, _, _ = body.build(theta, with_groups=False)
+        rest = {k: (torch.zeros_like(x) if k == "base_rot" else x) for k, x in theta.items()}
+        _, br, _, _ = body.build(rest, with_groups=False)
     vg, vn, bn = vg.cpu().numpy().astype(np.float64), vn[0].cpu().numpy().astype(np.float64), bn[0].cpu().numpy()
+    br = br[0].cpu().numpy()
     faces = body.faces.cpu().numpy()
 
     # residual: every group's points to that group's posed body
@@ -281,21 +363,30 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
     report = {
         "fit_version": FIT_VERSION, "params": asdict(p), "groups": [[int(k) for k in g] for g in groups],
         "loss": loss,
-        "heading_starts": starts, "chosen_start": best,
+        "heading_starts": starts, "chosen_start": best, "heading": heading,
         "heading_note": "keyframe 0 assumed to face the camera (protocol); chosen = lowest loss",
         "phenotypes": {k: round(float(ph[k]), 4) for k in PHENOTYPES},
         "phenotype_note": "Anny shape parameters fitted to geometry; not the person's sex, age or composition",
         "scale": round(float(s), 4),
+        "pose_bones": list(p.pose_bones),
+        "twist_axis": {b: a for b, a in zip(p.pose_bones, body.twist_axis)},
+        "pose_rotation_deg": {b: round(float(np.degrees(np.linalg.norm(r))), 2)
+                              for b, r in zip(p.pose_bones, theta["base_rot"].detach().cpu().numpy())},
         "group_arm_change_deg": [[round(float(np.degrees(np.linalg.norm(r))), 1) for r in g]
                                  for g in theta["g_rot"].detach().cpu().numpy()],
         "group_rigid_rot_deg": [round(float(np.degrees(np.linalg.norm(r))), 2)
                                 for r in theta["g_rigid_rot"].detach().cpu().numpy()],
         "group_rigid_t_mm": [round(float(np.linalg.norm(t)) * 1000, 1)
                              for t in theta["g_rigid_t"].detach().cpu().numpy()],
+        "extent_check_mm": {"fitted_top_minus_scan_top": round((float(vn[:, 2].max()) - float(np.percentile(allz, 99.8)))
+                                                               * 1000, 1),
+                            "fitted_lowest_point": round(float(vn[:, 2].min()) * 1000, 1),
+                            "note": "scan top = 99.8th height percentile of the keyframe points; floor = 0"},
         "residual_scan_to_body_mm": {"median": round(float(np.median(resid)) * 1000, 2),
                                      "p95": round(float(np.percentile(resid, 95)) * 1000, 2),
                                      "rms": round(float(np.sqrt(np.mean(resid ** 2))) * 1000, 2),
                                      "points": int(len(resid))},
     }
     return {"report": report, "vertices": vn, "faces": faces, "bones": {b: bn[i] for i, b in enumerate(body.labels)},
+            "bones_rest": {b: br[i] for i, b in enumerate(body.labels)},
             "group_vertices": vg, "points": pts, "residual_points": np.stack([allz, resid], axis=1)}

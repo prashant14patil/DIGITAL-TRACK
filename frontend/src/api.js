@@ -16,61 +16,44 @@ async function json(res) {
 
 const send = (method, url, body) =>
   fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).then(json);
+const get = (url) => fetch(url).then(json);
+const enc = encodeURIComponent;
 
 export const api = {
-  health: () => fetch("/api/health").then(json),
-  list: () => fetch("/api/uploads").then(json),
-  get: (id) => fetch(`/api/uploads/${id}`).then(json),
-  create: (meta) =>
-    fetch("/api/uploads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(meta),
-    }).then(json),
-  finalize: (id, files) =>
-    fetch(`/api/uploads/${id}/finalize`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ files }),
-    }).then(json),
-  discard: (id) => fetch(`/api/uploads/${id}`, { method: "DELETE" }).then(json),
-  // finalized upload + every mesh made from it; the page confirms first
-  deleteUpload: (id) => fetch(`/api/uploads/${id}?permanently=true`, { method: "DELETE" }).then(json),
+  health: () => get("/api/health"),
 
-  // processing jobs (experimental mesh)
-  process: (id, file, backgroundUploadId) =>
-    fetch(`/api/uploads/${id}/process`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...(file ? { file } : {}), ...(backgroundUploadId ? { background_upload_id: backgroundUploadId } : {}) }),
-    }).then(json),
-  inspect: (id) => fetch(`/api/uploads/${id}/inspect`, { method: "POST" }).then(json),
-  quickcheck: (id, bg) => fetch(`/api/uploads/${id}/quickcheck`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(bg ? { background_upload_id: bg } : {}),
-  }).then(json),
-  comparison: (jobId) => fetch(`/api/jobs/${jobId}/comparison`).then(json),
-  prepareAvatar: (jobId) => fetch(`/api/jobs/${jobId}/avatar`, { method: "POST" }).then(json),
-  avatarScans: () => fetch("/api/avatar/scans").then(json),
-  avatarFileUrl: (jobId, name) => `/api/jobs/${jobId}/avatar/${name}`,
-  scanMeasurements: (jobId) => fetch(`/api/jobs/${jobId}/scan-measurements`).then(json),
-  jobs: () => fetch("/api/jobs").then(json),
-  readings: () => fetch("/api/readings").then(json),
+  // uploads (Stray Scanner .zip)
+  uploads: () => get("/api/uploads"),
+  createUpload: (meta) => send("POST", "/api/uploads", meta),
+  finalize: (id, files) => send("POST", `/api/uploads/${id}/finalize`, { files }),
+  discard: (id) => send("DELETE", `/api/uploads/${id}`),
+  // finalized upload + every scan result made from it; the page confirms first
+  deleteUpload: (id) => send("DELETE", `/api/uploads/${id}?permanently=true`),
+
+  // scan jobs (stages 2-8) and results
+  startScan: (uploadId, subjectId) => send("POST", "/api/scans", { upload_id: uploadId, subject_id: subjectId || "" }),
+  jobs: () => get("/api/scans/jobs"),
+  job: (id) => get(`/api/scans/jobs/${id}`),
+  scans: () => get("/api/scans"),
+  scan: (id) => get(`/api/scans/${enc(id)}`),
+  avatarUrl: (id) => `/api/scans/${enc(id)}/avatar.ply`,
+  reportUrl: (id, name) => `/api/scans/${enc(id)}/report/${name}/report.html`,
+  makeReport: (id, body) => send("POST", `/api/scans/${enc(id)}/report`, body),
+
+  // Tanita BCM readings
+  readings: () => get("/api/readings"),
   addReading: (r) => send("POST", "/api/readings", r),
   importReadings: (text) => send("POST", "/api/readings/import", { text }),
   deleteReading: (id) => send("DELETE", `/api/readings/${id}`),
   putProfile: (p) => send("PUT", "/api/readings/profile", p),
   putTarget: (t) => send("PUT", "/api/readings/target", t),
   deleteTarget: () => send("DELETE", "/api/readings/target"),
-  job: (id) => fetch(`/api/jobs/${id}`).then(json),
-  deleteJob: (id) => fetch(`/api/jobs/${id}`, { method: "DELETE" }).then(json),
-  jobFileUrl: (id, name) => `/api/jobs/${id}/files/${name}`,
 
   // XHR (not fetch) so upload progress is observable.
   putFile(id, path, file, onProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open("PUT", `/api/uploads/${id}/files?path=${encodeURIComponent(path)}`);
+      xhr.open("PUT", `/api/uploads/${id}/files?path=${enc(path)}`);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded);
       xhr.onload = () => {
@@ -89,30 +72,6 @@ export const api = {
   },
 };
 
-// Recursively collect files from a drag-and-drop (folders included), keeping relative paths.
-export async function filesFromDrop(dataTransfer) {
-  const entries = [...dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
-  if (!entries.length) return [...dataTransfer.files].map((f) => ({ path: f.name, file: f }));
-  const out = [];
-  const readAll = (reader) =>
-    new Promise((resolve, reject) => {
-      const all = [];
-      const next = () =>
-        reader.readEntries((batch) => (batch.length ? (all.push(...batch), next()) : resolve(all)), reject);
-      next();
-    });
-  async function walk(entry) {
-    if (entry.isFile) {
-      const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ path: entry.fullPath.replace(/^\/+/, ""), file });
-    } else if (entry.isDirectory) {
-      for (const child of await readAll(entry.createReader())) await walk(child);
-    }
-  }
-  for (const e of entries) await walk(e);
-  return out;
-}
-
 export function formatBytes(n) {
   if (n == null) return "";
   const u = ["B", "KB", "MB", "GB", "TB"];
@@ -123,3 +82,8 @@ export function formatBytes(n) {
 
 // "2026-11-25T12:25:59Z" -> "2026-11-25 12:25:59" (the table header says UTC).
 export const formatUtc = (s) => (s ? s.replace("T", " ").replace("Z", "") : "–");
+// "run_20261207T104446Z" / "fit_20261208T084948Z" -> "2026-12-08 08:49 UTC"
+export const stampOf = (name) => {
+  const m = /(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(name || "");
+  return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]} UTC` : name || "–";
+};

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scan Layers Core</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* Concept: an earth-science cross-section. The Tanita BCM is the core; scan layers wrap it.
+   Each band's texture shows its job: scan rows, point stipple, polar mesh, girth rings, solid core.
+   Paper, ink, blue tints deepening toward the core. Inter Tight display, Inter text. Min text 16px. */
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{background:#f3f3ef;color:#111;font-family:Inter,Arial,sans-serif;font-weight:500;position:relative;-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
+svg{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.kick{position:absolute;left:120px;top:66px;font:700 22px "Inter Tight",Arial,sans-serif}
+.kick span{color:#1a3cff}
+h1{position:absolute;left:116px;top:108px;font:600 84px/0.98 "Inter Tight",Arial,sans-serif;letter-spacing:-.04em}
+h1 em{font-style:normal;color:#1a3cff}
+.intro{position:absolute;left:120px;top:300px;width:520px;font-size:23px;line-height:1.45;color:#1a1a1a}
+.cap{position:absolute;left:120px;top:956px;width:640px;font-size:18px;line-height:1.4;color:#2a2a2a}
+.lab{position:absolute;left:1528px;width:360px}
+.lab .t{font:700 31px/1.1 "Inter Tight",Arial,sans-serif;display:flex;gap:10px;align-items:baseline}
+.lab .t small{font:700 21px "Inter Tight",Arial,sans-serif;color:#555}
+.lab .m{margin-top:6px;font:700 22px "Inter Tight",Arial,sans-serif;color:#1a3cff}
+.lab .d{margin-top:4px;font-size:20px;line-height:1.32;color:#1a1a1a}
+.br{position:absolute;font:700 22px/1.25 "Inter Tight",Arial,sans-serif;text-align:right;color:#111}
+.br small{display:block;font:600 18px Inter,Arial,sans-serif;color:#333}
+.lab .b{margin-top:6px;display:flex;gap:8px;align-items:center;font:700 18px "Inter Tight",Arial,sans-serif;color:#1a3cff}
+.lab .b i{font-style:normal;font:700 13px "Inter Tight",Arial,sans-serif;letter-spacing:.02em;padding:2px 8px;border-radius:99px;border:1.6px solid #1a3cff;white-space:nowrap}
+.lab .b i.on{background:#1a3cff;color:#fff}
+.key{position:absolute;left:120px;top:476px;display:grid;gap:10px;font:600 18px "Inter Tight",Arial,sans-serif;color:#1a1a1a}
+.key div{display:flex;gap:12px;align-items:center}
+.key svg{position:static;width:44px;height:10px}
+</style>
+</head>
+<body>
+<svg id="art" viewBox="0 0 1920 1080"></svg>
+
+<div class="kick">Proposal for Tanita <span>/</span> 3D body scan alongside the BCM</div>
+<h1>Five layers.<br><em>One core.</em></h1>
+<p class="intro">The Tanita BCM stays the core. Today its reading enters the report exactly as exported. Next, the same reading can rise through the layers to cross-check the scan.</p>
+<div class="key">
+  <div><svg viewBox="0 0 44 10"><line x1="0" y1="5" x2="44" y2="5" stroke="#1a3cff" stroke-width="4"/></svg>BCM data in use today</div>
+  <div><svg viewBox="0 0 44 10"><line x1="0" y1="5" x2="44" y2="5" stroke="#1a3cff" stroke-width="3" stroke-dasharray="9 7"/></svg>Proposed BCM cross-check</div>
+</div>
+<p class="cap">Body composition comes only from the BCM; the scan never computes it. Cross-checks depend on the Tanita export format, still to confirm. Drawings are schematic.</p>
+<div id="labels"></div>
+
+
+<script>
+{
+  const A = '#1a3cff', INK = '#111';
+  const AX = 1090, AY = 1010;            // apex of the wedge
+  const R = [720, 565, 435, 305, 170];   // outer radius of each band, surface to core
+  const deg = d => d * Math.PI / 180;
+  const pt = (r, a, cx = AX, cy = AY) => [cx + r * Math.cos(deg(a)), cy + r * Math.sin(deg(a))].map(v => +v.toFixed(1));
+  const sector = (ro, ri, a0, a1, cx = AX, cy = AY) => {
+    const [x0, y0] = pt(ro, a0, cx, cy), [x1, y1] = pt(ro, a1, cx, cy);
+    if (ri <= 0) return `M${cx} ${cy} L${x0} ${y0} A${ro} ${ro} 0 0 1 ${x1} ${y1} Z`;
+    const [x2, y2] = pt(ri, a1, cx, cy), [x3, y3] = pt(ri, a0, cx, cy);
+    return `M${x0} ${y0} A${ro} ${ro} 0 0 1 ${x1} ${y1} L${x2} ${y2} A${ri} ${ri} 0 0 0 ${x3} ${y3} Z`;
+  };
+  const A0 = 240, A1 = 300;
+  let seed = 4; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+
+  const bands = R.map((ro, i) => ({ro, ri: R[i + 1] || 0}));
+  const fills = ['#e6e6e0', '#d9e0f1', '#c3d1f4', '#98b0f2', A];
+  let s = '<defs>' + bands.map((b, i) => `<clipPath id="b${i}"><path d="${sector(b.ro, b.ri, A0, A1)}"/></clipPath>`).join('') + '</defs>';
+
+  // band fills
+  bands.forEach((b, i) => { s += `<path d="${sector(b.ro, b.ri, A0, A1)}" fill="${fills[i]}"/>`; });
+  // 1 capture: raw scan rows
+  { const t = []; for (let y = AY - R[0]; y < AY - R[1] + 4; y += 6) t.push(`<line x1="${AX - 400}" y1="${y}" x2="${AX + 400}" y2="${y}"/>`); s += `<g clip-path="url(#b0)" stroke="#8f8f88" stroke-width="1">${t.join('')}</g>`; }
+  // 2 reconstruct: point stipple
+  { const t = []; for (let n = 0; n < 1300; n++) { const r = R[2] + rnd() * (R[1] - R[2]), a = A0 + rnd() * (A1 - A0), [x, y] = pt(r, a); t.push(`<circle cx="${x}" cy="${y}" r="1.5"/>`); } s += `<g clip-path="url(#b1)" fill="${INK}">${t.join('')}</g>`; }
+  // 3 fit: polar quad mesh
+  { const t = []; for (let r = R[3]; r <= R[2]; r += 16) t.push(`<circle cx="${AX}" cy="${AY}" r="${r}" fill="none"/>`); for (let a = A0; a <= A1; a += 3) { const [x0, y0] = pt(R[3], a), [x1, y1] = pt(R[2], a); t.push(`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`); } s += `<g clip-path="url(#b2)" stroke="#2747d6" stroke-width=".9" opacity=".7">${t.join('')}</g>`; }
+  // 4 measure: girth rings, three bold
+  { const t = []; for (let r = R[4] + 12; r < R[3]; r += 12) t.push(`<circle cx="${AX}" cy="${AY}" r="${r}" fill="none" stroke-dasharray="${[3, 5]}" stroke-width="1"/>`); [R[4] + 34, R[4] + 68, R[4] + 102].forEach(r => t.push(`<circle cx="${AX}" cy="${AY}" r="${r}" fill="none" stroke-width="2.6"/>`)); s += `<g clip-path="url(#b3)" stroke="#fff">${t.join('')}</g>`; }
+  // band boundaries and outline
+  R.forEach(r => { const [x0, y0] = pt(r, A0), [x1, y1] = pt(r, A1); s += `<path d="M${x0} ${y0} A${r} ${r} 0 0 1 ${x1} ${y1}" fill="none" stroke="${INK}" stroke-width="1.3"/>`; });
+  { const [x0, y0] = pt(R[0], A0), [x1, y1] = pt(R[0], A1); s += `<path d="M${AX} ${AY} L${x0} ${y0} M${AX} ${AY} L${x1} ${y1}" stroke="${INK}" stroke-width="1.5"/>`; }
+
+  // the surface: a person being scanned, an iPad on a stand
+  const BODY = 'M44 29 L56 29 L58 35 Q70 37 74 44 L90 100 L84 103 L70 58 L68 100 Q68 110 66 120 L62 192 L54 192 L51 122 L49 122 L46 192 L38 192 L34 120 Q32 110 32 100 L30 58 L16 103 L10 100 L26 44 Q30 37 42 35 Z';
+  const top = AY - R[0], sc = .62;
+  s += `<ellipse cx="${AX}" cy="${top - 2}" rx="78" ry="13" fill="none" stroke="${INK}" stroke-width="1.2" stroke-dasharray="4 5"/>`;
+  s += `<g transform="translate(${AX - 50 * sc} ${top - 2 - 192 * sc}) scale(${sc})" fill="${INK}"><circle cx="50" cy="16" r="11"/><path d="${BODY}"/></g>`;
+  s += `<line x1="${AX + 150}" y1="${top + 8}" x2="${AX + 150}" y2="${top - 70}" stroke="${INK}" stroke-width="2"/>`;
+  s += `<rect x="${AX + 136}" y="${top - 108}" width="28" height="40" rx="4" fill="${INK}"/><circle cx="${AX + 150}" cy="${top - 99}" r="3.5" fill="${A}"/>`;
+  s += `<path d="M${AX + 136} ${top - 92} L${AX + 30} ${top - 110} M${AX + 136} ${top - 80} L${AX + 30} ${top - 30}" stroke="${A}" stroke-width="1.2" stroke-dasharray="3 4"/>`;
+
+  // right labels: dot on the axis, hairline out
+  const mids = bands.map((b, i) => i === 4 ? AY - 80 : AY - (b.ro + b.ri) / 2);
+  // the BCM rising from the core: proposed cross-checks at Measure and Fit
+  s += `<line x1="${AX}" y1="${AY - R[4]}" x2="${AX}" y2="${mids[2]}" stroke="#fff" stroke-width="9"/>`;
+  s += `<line x1="${AX}" y1="${AY - R[4] + 4}" x2="${AX}" y2="${mids[2]}" stroke="${A}" stroke-width="3.5" stroke-dasharray="9 7"/>`;
+  mids.forEach((y, i) => { s += `<line x1="${AX + 6}" y1="${y}" x2="1510" y2="${y}" stroke="${INK}" stroke-width="1"/>`;
+    if (i >= 2) s += `<line x1="${AX + 6}" y1="${y}" x2="1510" y2="${y}" stroke="${A}" stroke-width="${i === 4 ? 4 : 3}"${i === 4 ? '' : ' stroke-dasharray="9 7"'}/>`;
+    s += (i === 2 || i === 3) ? `<circle cx="${AX}" cy="${y}" r="8" fill="${A}" stroke="#fff" stroke-width="3"/>` : `<circle cx="${AX}" cy="${y}" r="5" fill="${i === 4 ? '#fff' : INK}"/>`; });
+
+  // left brackets along the wedge edge: iPad, Python, Tanita BCM
+  const groups = [[R[0], R[1], 'LiDAR-enabled device', 'Stray Scanner, capture only'], [R[1], R[4], 'Processing workstation', 'Python pipeline'], [R[4], 0, 'Tanita BCM', 'the core']];
+  const nx = -Math.sin(deg(60)), ny = Math.cos(deg(60)) * -1;   // outward normal of the left edge
+  const off = 26, tick = 12;
+  const brLabels = [];
+  groups.forEach(([ra, rb, name, sub]) => {
+    const e = r => pt(r, A0);
+    const [ax, ay] = e(ra - 8), [bx, by] = e(rb + (rb ? 8 : 18));
+    const o = (x, y, d) => [x + (-0.866) * d, y + 0.5 * d];
+    const [a1x, a1y] = o(ax, ay, off), [b1x, b1y] = o(bx, by, off), [a0x, a0y] = o(ax, ay, off - tick), [b0x, b0y] = o(bx, by, off - tick);
+    s += `<path d="M${a0x.toFixed(1)} ${a0y.toFixed(1)} L${a1x.toFixed(1)} ${a1y.toFixed(1)} L${b1x.toFixed(1)} ${b1y.toFixed(1)} L${b0x.toFixed(1)} ${b0y.toFixed(1)}" fill="none" stroke="${INK}" stroke-width="1.3"/>`;
+    const mx = (a1x + b1x) / 2, my = (a1y + b1y) / 2, [tx, ty] = o(mx, my, 14);
+    s += `<line x1="${mx.toFixed(1)}" y1="${my.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="${INK}" stroke-width="1.3"/>`;
+    brLabels.push({x: tx - 10, y: ty, name, sub});
+  });
+
+  // inset: the whole system, cut open
+  const GX = 370, GY = 760, GR = [180, 141, 109, 76, 42];
+  s += `<defs><clipPath id="gl"><circle cx="${GX}" cy="${GY}" r="${GR[0]}"/></clipPath></defs>`;
+  s += `<circle cx="${GX}" cy="${GY}" r="${GR[0]}" fill="${fills[0]}"/>`;
+  { const t = []; for (let y = GY - GR[0]; y < GY + GR[0]; y += 6) t.push(`<line x1="${GX - GR[0]}" y1="${y}" x2="${GX + GR[0]}" y2="${y}"/>`); s += `<g clip-path="url(#gl)" stroke="#8f8f88" stroke-width="1">${t.join('')}</g>`; }
+  GR.forEach((r, i) => { const ri = GR[i + 1] || 0; s += `<path d="${sector(r, ri, 270, 360, GX, GY)}" fill="${fills[i]}" stroke="${INK}" stroke-width="1.1"/>`; });
+  s += `<circle cx="${GX}" cy="${GY}" r="${GR[0]}" fill="none" stroke="${INK}" stroke-width="1.4"/>`;
+  s += `<path d="M${GX} ${GY} L${GX} ${GY - GR[0]} M${GX} ${GY} L${GX + GR[0]} ${GY}" stroke="${INK}" stroke-width="1.4"/>`;
+
+  document.getElementById('art').innerHTML = s;
+
+  const C = [
+    ['Capture', 'LiDAR device, Stray Scanner', 'Raw depth and colour, room included.', null],
+    ['Reconstruct', 'Open3D', 'One clean 360° body.', null],
+    ['Fit', 'Anny body model, PyTorch', 'A smooth, rigged avatar.', ['BCM height checks scan scale', 'proposed', 0]],
+    ['Measure', 'Landmark girths, trimesh', 'Girths, posture, volumes.', ['BCM weight checks volume', 'proposed', 0]],
+    ['Report', 'Tanita BCM', 'Composition beside shape.', ['BCM reading, as exported', 'in use', 1]]
+  ];
+  const labels = document.getElementById('labels');
+  labels.innerHTML = C.map(([t, m, d, b], k) => `<div class="lab"><div class="t"><small>${k + 1}</small>${t}</div><div class="m">${m}</div><div class="d">${d}</div>${b ? `<div class="b">${b[0]}<i class="${b[2] ? 'on' : ''}">${b[1]}</i></div>` : ''}</div>`).join('') +
+    brLabels.map(b => `<div class="br" data-x="${b.x}" data-y="${b.y}">${b.name}<small>${b.sub}</small></div>`).join('');
+  labels.querySelectorAll('.lab').forEach((el, k) => { el.style.top = (mids[k] - 20) + "px"; });
+  labels.querySelectorAll('.br').forEach(el => { el.style.left = (+el.dataset.x - el.offsetWidth) + 'px'; el.style.top = (+el.dataset.y - el.offsetHeight / 2) + 'px'; });
+}
+</script>
+</body>
+</html>

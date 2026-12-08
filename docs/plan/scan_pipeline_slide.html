@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scan Pipeline Slide</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0f16;--ink:#eef2f7;--mut:#8b97a8;--dim:#4a5566;--cy:#3fd8ff;--co:#ff5468;--tile:#131a25;--edge:#243044}
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-family:Archivo,Arial,sans-serif;position:relative}
+.glow{position:absolute;inset:0;background:
+  radial-gradient(900px 520px at 18% 52%,rgba(63,216,255,.10),transparent 70%),
+  radial-gradient(700px 460px at 80% 60%,rgba(255,84,104,.09),transparent 70%)}
+.grid{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.07) 1.2px,transparent 1.3px);background-size:28px 28px;mask-image:linear-gradient(180deg,transparent,#000 25%,#000 75%,transparent)}
+.head{position:absolute;left:90px;top:64px;right:90px;display:flex;justify-content:space-between;align-items:flex-end}
+h1{font-stretch:118%;font-weight:800;font-size:64px;line-height:1;letter-spacing:-.02em}
+h1 span{color:var(--cy)}
+.sub{margin-top:16px;font-size:24px;color:var(--mut)}
+.legend{display:flex;gap:14px;padding-bottom:6px}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:16px;font-weight:700;padding:6px 14px;border-radius:99px;white-space:nowrap}
+.c-built{background:rgba(63,216,255,.14);color:var(--cy);border:1.5px solid rgba(63,216,255,.5)}
+.c-next{background:var(--co);color:#fff;border:1.5px solid var(--co);box-shadow:0 0 24px rgba(255,84,104,.55)}
+.c-todo{color:var(--mut);border:1.5px solid var(--dim)}
+.c-use{background:rgba(63,216,255,.14);color:var(--cy);border:1.5px solid rgba(63,216,255,.5)}
+.cols,.zones,.prog{position:absolute;left:90px;right:90px;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));column-gap:36px}
+.zones{top:240px}
+.zone{font-size:17px;font-weight:700;padding-bottom:10px;border-bottom:3px solid;position:relative;letter-spacing:.01em}
+.zone small{font-weight:400;color:var(--mut);margin-left:8px;font-size:16px}
+.zone::before,.zone::after{content:"";position:absolute;bottom:-9px;width:3px;height:15px;background:currentColor}
+.zone::before{left:0}.zone::after{right:0}
+.z1{grid-column:1;color:var(--cy)}
+.z2{grid-column:2 / span 6;color:#c9d3e0}
+.z3{grid-column:8;color:var(--co)}
+.wire{position:absolute;left:90px;right:90px;top:432px;height:2px;background:linear-gradient(90deg,var(--cy),#7fe7ff 40%,#ffb0ba 80%,var(--co))}
+.cols{top:302px}
+.col{position:relative}
+.tile{position:relative;height:262px;border-radius:20px;background:linear-gradient(160deg,#18212f,#0f141d);border:1.5px solid var(--edge);box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);overflow:hidden}
+.tile svg{position:absolute;inset:0;width:100%;height:100%}
+.tile.next{border-color:var(--co);box-shadow:0 0 0 1px var(--co),0 0 40px rgba(255,84,104,.45),0 18px 40px rgba(0,0,0,.45)}
+.num{position:absolute;left:14px;top:8px;font-stretch:118%;font-weight:800;font-size:40px;line-height:1;color:rgba(255,255,255,.16)}
+.next .num{color:rgba(255,84,104,.55)}
+.arr{position:absolute;right:-30px;top:119px;width:24px;height:24px;border-radius:50%;background:var(--bg);border:2px solid #5fe0ff;display:grid;place-items:center;z-index:2}
+.arr::after{content:"";width:7px;height:7px;border-top:2px solid #cfefff;border-right:2px solid #cfefff;transform:translateX(-1px) rotate(45deg)}
+.col h3{margin-top:22px;font-stretch:112%;font-size:23px;font-weight:800;line-height:1.15}
+.col p{margin-top:8px;font-size:17px;line-height:1.35;color:var(--mut);min-height:46px}
+.out{margin-top:14px;padding-left:12px;border-left:3px solid var(--cy);font-size:16px;line-height:1.3}
+.out b{display:block;font-size:13px;color:var(--mut);font-weight:600;margin-bottom:2px}
+.col.rep .out{border-color:var(--co)}
+.col .chip{margin-top:16px;font-size:14px;padding:4px 12px}
+.hard{position:absolute;right:12px;top:12px;font-size:13px;font-weight:700;color:#ffd166;background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.45);padding:2px 9px;border-radius:99px}
+.prog{top:902px;row-gap:14px}
+.seg{height:12px;border-radius:99px}
+.s-b{background:linear-gradient(90deg,#2bb8e0,var(--cy));box-shadow:0 0 16px rgba(63,216,255,.5)}
+.s-n{background:repeating-linear-gradient(135deg,var(--co) 0 10px,#ff8a97 10px 20px);box-shadow:0 0 18px rgba(255,84,104,.6)}
+.s-t{border:2px dashed var(--dim)}
+.plabel{grid-column:1 / span 5;font-size:20px;color:var(--ink)}
+.plabel b{color:var(--cy)}
+.nlabel{grid-column:6 / span 3;font-size:20px;color:var(--ink)}
+.nlabel b{color:var(--co)}
+.foot{position:absolute;left:90px;right:90px;bottom:44px;display:flex;justify-content:space-between;font-size:16px;color:var(--mut)}
+.foot b{color:#c9d3e0;font-weight:600}
+</style>
+</head>
+<body>
+<div class="glow"></div><div class="grid"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="body" viewBox="0 0 100 200"><circle cx="50" cy="16" r="11"/><path d="M44 29 L56 29 L58 35 Q70 37 74 44 L90 100 L84 103 L70 58 L68 100 Q68 110 66 120 L62 192 L54 192 L51 122 L49 122 L46 192 L38 192 L34 120 Q32 110 32 100 L30 58 L16 103 L10 100 L26 44 Q30 37 42 35 Z"/></symbol>
+    <clipPath id="bodyclip"><circle cx="50" cy="16" r="11"/><path d="M44 29 L56 29 L58 35 Q70 37 74 44 L90 100 L84 103 L70 58 L68 100 Q68 110 66 120 L62 192 L54 192 L51 122 L49 122 L46 192 L38 192 L34 120 Q32 110 32 100 L30 58 L16 103 L10 100 L26 44 Q30 37 42 35 Z"/></clipPath>
+    <linearGradient id="cone" x1="1" x2="0"><stop offset="0" stop-color="#3fd8ff" stop-opacity=".55"/><stop offset="1" stop-color="#3fd8ff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="bfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3546"/><stop offset="1" stop-color="#1a2230"/></linearGradient>
+    <radialGradient id="cglow"><stop offset="0" stop-color="#3fd8ff" stop-opacity=".35"/><stop offset="1" stop-color="#3fd8ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rglow"><stop offset="0" stop-color="#ff5468" stop-opacity=".35"/><stop offset="1" stop-color="#ff5468" stop-opacity="0"/></radialGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#3a4658" stroke-width="2"/></pattern>
+  </defs>
+</svg>
+
+<div class="head">
+  <div>
+    <h1>From a 360° <span>LiDAR scan</span> to a body report</h1>
+    <p class="sub">Eight layers: the iPad records, Python does the rest, the Tanita BCM completes the report.</p>
+  </div>
+  <div class="legend"><span class="chip c-built">Built</span><span class="chip c-next">Next</span><span class="chip c-todo">To do</span></div>
+</div>
+
+<div class="zones">
+  <div class="zone z1">iPad</div>
+  <div class="zone z2">Laptop or server <small>Python, Open3D, PyTorch</small></div>
+  <div class="zone z3">Report</div>
+</div>
+
+<div class="wire"></div>
+<div class="cols" id="cols"></div>
+
+<div class="prog" id="prog"></div>
+
+<div class="foot">
+  <span><b>Commercially licensed stack:</b> Stray Scanner (MIT), Open3D (MIT), Anny body model (Apache 2.0), own PyTorch code. No SMPL fees.</span>
+  <span>Body composition comes only from the Tanita BCM</span>
+</div>
+
+<script>
+{
+  let seed = 11;
+  const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const segD = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy))); return Math.hypot(px - ax - t * dx, py - ay - t * dy); };
+  const inBody = (x, y) => {
+    if (Math.hypot(x - 50, y - 16) < 11) return true;
+    if (y > 27 && y < 37 && x > 44 && x < 56) return true;
+    if (y >= 36 && y <= 120) { const half = y < 50 ? 22 : y < 100 ? 19 - (y - 50) * .02 : 18; if (Math.abs(x - 50) < half) return true; }
+    if (segD(x, y, 28, 46, 13, 101) < 5 || segD(x, y, 72, 46, 87, 101) < 5) return true;
+    if (segD(x, y, 41, 120, 42, 190) < 6.5 || segD(x, y, 59, 120, 58, 190) < 6.5) return true;
+    return false;
+  };
+  const pts = [];
+  for (let y = 4; y < 194; y += 3.4) for (let x = 6; x < 94; x += 3.4) { const jx = x + (rnd() - .5) * 2.4, jy = y + (rnd() - .5) * 2.4; if (inBody(jx, jy)) pts.push([jx, jy]); }
+  const cloud = (ox, oy, s, colorFn, r = 1.25) => pts.map(([x, y]) => { const c = colorFn(x, y); return c ? `<circle cx="${(ox + x * s).toFixed(1)}" cy="${(oy + y * s).toFixed(1)}" r="${r}" fill="${c}"/>` : ''; }).join('');
+  const BODY = (x, y, s, attrs) => `<g transform="translate(${x} ${y}) scale(${s})"><use href="#body" width="100" height="200" ${attrs}/></g>`;
+
+  const pics = [
+    // 1 capture: person on orbit, iPad with scan cone
+    `<svg viewBox="0 0 200 200">
+      <ellipse cx="88" cy="176" rx="62" ry="13" fill="none" stroke="#3fd8ff" stroke-opacity=".55" stroke-width="1.6" stroke-dasharray="5 5"/>
+      <path d="M140 182 q12 -4 10 -12" fill="none" stroke="#3fd8ff" stroke-width="2.2"/><path d="M146 168 l5 2 l0 -6" fill="none" stroke="#3fd8ff" stroke-width="2.2"/>
+      <polygon points="160,86 108,34 108,170" fill="url(#cone)"/>
+      ${BODY(58, 22, .78, 'fill="url(#bfill)" stroke="#eef2f7" stroke-width="2.4"')}
+      <g transform="rotate(-8 168 92)"><rect x="152" y="66" width="30" height="50" rx="5" fill="#0b0f16" stroke="#eef2f7" stroke-width="2.4"/><circle cx="167" cy="74" r="3.2" fill="#3fd8ff" filter="url(#soft)"/></g>
+    </svg>`,
+    // 2 keyframes: fanned frames
+    `<svg viewBox="0 0 200 200">
+      ${[-24,-12,0,12,24].map((a,i) => `<g transform="rotate(${a} 100 190)"><rect x="70" y="52" width="60" height="96" rx="6" fill="${i===2?'#0f1a26':'#161e2b'}" stroke="${i===2?'#3fd8ff':'#3a4658'}" stroke-width="${i===2?2.6:1.6}" ${i===2?'filter="url(#soft)"':''}/>${BODY(86, 62, .38, `fill="${i===2?'#3fd8ff':'#3a4658'}"`)}</g>`).join('')}
+      <text x="100" y="40" text-anchor="middle" font-size="20" font-weight="800" fill="#3fd8ff" font-family="Archivo">×36</text>
+    </svg>`,
+    // 3 segmentation
+    `<svg viewBox="0 0 200 200">
+      <rect x="26" y="30" width="148" height="150" rx="6" fill="url(#hatch)" stroke="#3a4658" stroke-width="1.6"/>
+      <polygon points="26,150 174,150 174,180 26,180" fill="#1a2230" stroke="#3a4658" stroke-width="1.2"/>
+      <line x1="40" y1="165" x2="160" y2="165" stroke="#ff5468" stroke-width="2" stroke-dasharray="6 5"/>
+      <ellipse cx="100" cy="104" rx="46" ry="78" fill="url(#cglow)"/>
+      ${BODY(66, 34, .68, 'fill="#3fd8ff" filter="url(#soft)"')}
+    </svg>`,
+    // 4 depth to points: depth grid -> partial cloud (one side)
+    `<svg viewBox="0 0 200 200">
+      ${Array.from({length: 42}, (_, k) => { const c = k % 6, r = Math.floor(k / 6), inner = c > 0 && c < 5 && r > 0 && r < 6; const o = inner ? .25 + .5 * (1 - Math.abs(c - 2.5) / 2.5) : .06; return `<rect x="${16 + c * 11}" y="${58 + r * 11}" width="10" height="10" rx="2" fill="#3fd8ff" opacity="${o.toFixed(2)}"/>`; }).join('')}
+      <path d="M90 96 L106 96" stroke="#eef2f7" stroke-width="2.2"/><path d="M102 90 L108 96 L102 102" fill="none" stroke="#eef2f7" stroke-width="2.2"/>
+      ${BODY(116, 30, .7, 'fill="none" stroke="#3a4658" stroke-width="2" stroke-dasharray="3 4"')}
+      <g filter="url(#soft)">${cloud(116, 30, .7, (x) => x < 52 ? '#3fd8ff' : null, 1.15)}</g>
+    </svg>`,
+    // 5 fuse: full cloud in frame colours + 360 ring
+    `<svg viewBox="0 0 200 200">
+      <ellipse cx="100" cy="178" rx="60" ry="11" fill="none" stroke="#3fd8ff" stroke-opacity=".5" stroke-width="1.5"/>
+      <ellipse cx="100" cy="100" rx="52" ry="86" fill="url(#cglow)"/>
+      <g filter="url(#soft)">${cloud(65, 28, .7, (x, y) => { const b = Math.floor((x + y * .35) / 16) % 4; return ['#3fd8ff', '#7fe7ff', '#1fa6d6', '#bdf3ff'][b]; }, 1.15)}</g>
+      <text x="170" y="150" text-anchor="middle" font-size="18" font-weight="800" fill="#3fd8ff" font-family="Archivo">360°</text>
+    </svg>`,
+    // 6 Anny fit: mesh contours + skeleton
+    `<svg viewBox="0 0 200 200">
+      <ellipse cx="100" cy="100" rx="56" ry="88" fill="url(#rglow)"/>
+      <g opacity=".45">${cloud(65, 28, .7, () => '#3fd8ff', .9)}</g>
+      <g transform="translate(65 28) scale(.7)">
+        <use href="#body" width="100" height="200" fill="#1c2534" stroke="#eef2f7" stroke-width="2.6"/>
+        <g clip-path="url(#bodyclip)" stroke="#7fe7ff" stroke-opacity=".55" stroke-width="1">${Array.from({length: 26}, (_, i) => `<path d="M0 ${8 + i * 7.4} Q50 ${12 + i * 7.4} 100 ${8 + i * 7.4}" fill="none"/>`).join('')}${Array.from({length: 9}, (_, i) => `<line x1="${14 + i * 9}" y1="0" x2="${14 + i * 9}" y2="200"/>`).join('')}</g>
+        <path d="M50 28 L50 112 M34 44 L66 44 M34 44 L14 100 M66 44 L86 100 M42 114 L58 114 M42 114 L42 188 M58 114 L58 188" stroke="#ff5468" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+        <g fill="#ff5468" filter="url(#soft)">${[[50,28],[34,44],[66,44],[24,72],[76,72],[14,100],[86,100],[50,112],[42,114],[58,114],[42,152],[58,152],[42,188],[58,188]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="4.6"/>`).join('')}</g>
+      </g>
+    </svg>`,
+    // 7 measure: girth rings, plumb line, floor
+    `<svg viewBox="0 0 200 200">
+      <line x1="30" y1="166" x2="170" y2="166" stroke="#3a4658" stroke-width="2"/>
+      <g transform="translate(65 28) scale(.7)">
+        <use href="#body" width="100" height="200" fill="#1c2534" stroke="#eef2f7" stroke-width="2.6"/>
+        <line x1="50" y1="-6" x2="50" y2="196" stroke="#3fd8ff" stroke-width="2" stroke-dasharray="6 5"/>
+        <g filter="url(#soft)">${[[52,26],[84,22],[112,24]].map(([y,rx]) => `<ellipse cx="50" cy="${y}" rx="${rx}" ry="6.5" fill="none" stroke="#ff5468" stroke-width="3.6"/>`).join('')}</g>
+      </g>
+      <g font-family="Archivo" font-size="13" font-weight="700" fill="#ff8a97"><text x="140" y="68">chest</text><text x="140" y="90">waist</text><text x="140" y="110">hip</text></g>
+      <g stroke="#ff8a97" stroke-width="1"><line x1="120" y1="64" x2="137" y2="64"/><line x1="117" y1="86" x2="137" y2="86"/><line x1="120" y1="106" x2="137" y2="106"/></g>
+    </svg>`,
+    // 8 report: BCM device -> dashboard
+    `<svg viewBox="0 0 200 200">
+      <ellipse cx="128" cy="100" rx="70" ry="80" fill="url(#rglow)"/>
+      <path d="M14 168 L58 168 L54 178 L18 178 Z" fill="#1c2534" stroke="#eef2f7" stroke-width="2"/>
+      <rect x="32" y="84" width="8" height="84" fill="#eef2f7"/>
+      <rect x="20" y="70" width="32" height="18" rx="3" fill="#0b0f16" stroke="#eef2f7" stroke-width="2"/>
+      <rect x="25" y="75" width="22" height="8" rx="1" fill="#ff5468" opacity=".8"/>
+      <text x="36" y="62" text-anchor="middle" font-family="Archivo" font-size="12" font-weight="700" fill="#8b97a8">BCM</text>
+      <path d="M58 118 L80 118" stroke="#eef2f7" stroke-width="2.2"/><path d="M76 112 L82 118 L76 124" fill="none" stroke="#eef2f7" stroke-width="2.2"/>
+      <rect x="86" y="38" width="100" height="128" rx="8" fill="#0f141d" stroke="#ff5468" stroke-width="2"/>
+      <rect x="86" y="38" width="100" height="14" rx="7" fill="#ff5468"/>
+      ${BODY(92, 60, .3, 'fill="#3fd8ff" filter="url(#soft)"')}
+      ${[64,76,88,100].map((y,i) => `<rect x="126" y="${y}" width="50" height="6" rx="3" fill="#263042"/><rect x="126" y="${y}" width="${[40,28,34,22][i]}" height="6" rx="3" fill="${i<2?'#3fd8ff':'#ff5468'}"/>`).join('')}
+      ${[126,142].map((y,i) => `<rect x="96" y="${y}" width="80" height="9" rx="4.5" fill="#263042"/><rect x="96" y="${y}" width="${[58,40][i]}" height="9" rx="4.5" fill="#ff8a97"/>`).join('')}
+    </svg>`
+  ];
+
+  const L = [
+    {t: 'Record', p: '360° pass with Stray Scanner, A-pose', o: 'RGB video, LiDAR depth, camera poses', s: ['In use', 'c-use']},
+    {t: 'Keyframes', p: '~36 sharp frames, one per 10°', o: '36 keyframes', s: ['Built', 'c-built']},
+    {t: 'Cut out', p: 'Remove floor, walls and background', o: 'Person masks', s: ['Built', 'c-built']},
+    {t: '3D points', p: 'Depth pixels to points via camera intrinsics', o: '36 partial clouds', s: ['Built', 'c-built']},
+    {t: 'Align & fuse', h: 1, p: 'ICP, texture tracking, loop closure', o: 'One 360° point cloud', s: ['Built', 'c-built']},
+    {t: 'Fit Anny', h: 1, n: 1, p: 'PyTorch fit; one shape, sway absorbed', o: 'Rigged body mesh + skeleton', s: ['Next', 'c-next']},
+    {t: 'Measure', p: 'Girths, posture, segment volumes', o: 'Chest, waist, hip, posture', s: ['To do', 'c-todo']},
+    {t: 'Report', r: 1, p: 'Scan results beside Tanita BCM data', o: 'Dashboard or PDF', s: ['To do', 'c-todo']}
+  ];
+
+  document.getElementById('cols').innerHTML = L.map((l, i) => `
+    <div class="col${l.r ? ' rep' : ''}">
+      <div class="tile${l.n ? ' next' : ''}">${pics[i]}<div class="num">${i + 1}</div>${l.h ? '<span class="hard">hard part</span>' : ''}</div>
+      ${i < 7 ? '<div class="arr"></div>' : ''}
+      <h3>${l.t}</h3>
+      <p>${l.p}</p>
+      <div class="out"><b>Output</b>${l.o}</div>
+      <span class="chip ${l.s[1]}">${l.s[0]}</span>
+    </div>`).join('');
+
+  document.getElementById('prog').innerHTML =
+    ['s-b','s-b','s-b','s-b','s-b','s-n','s-t','s-t'].map(c => `<div class="seg ${c}"></div>`).join('') +
+    `<div class="plabel"><b>Layers 1 to 5 working</b> on real iPad recordings (Dec 2026)</div>
+     <div class="nlabel"><b>Next:</b> fit Anny, then measure girths against tape</div>`;
+}
+</script>
+</body>
+</html>

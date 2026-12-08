@@ -1,24 +1,25 @@
 ---
 name: measurement-review
-description: Review reconstruction or anthropometric measurement code against this project's geometry-first rules. Use after writing or changing fusion, calibration, or measurement code.
+description: Review body-scan pipeline code (fusion, Anny fit, girths, volumes, posture, report) against this project's plan and rules. Use after writing or changing code in backend/src/digitaltrack/bodyscan/.
 ---
 
-Review the changed code (or the path given) and flag violations of:
+Review the changed code (or the path given) against CLAUDE.md and docs/plan/, and flag violations of:
 
-- Raw source video preserved byte-for-byte; extracted frames lossless; raw depth/confidence (depth branch) preserved; smoothing never overwrites raw.
-- Intrinsics match the image size and video mode actually processed; no silent alignment assumptions between image sources.
-- Metric scale comes from a known-size reference; scale residual/uncertainty propagated to every measurement.
-- Visual-hull (silhouette carving) results: concavity-affected regions/measurements flagged `estimated`, never `measured`.
-- Display-only assets (decimated meshes, preview videos) never used for measurement.
-- Primary path runs on CPU only; CUDA-only steps (e.g. COLMAP dense) stay optional.
-- Turntable transform uses calibrated axis/center and measured angle; rotation sign verified; ICP only for small residuals with a rejection threshold.
-- Filtering/smoothing/hole-filling quantified and logged; filled geometry marked as estimated.
-- Circumference: horizontal/perpendicular plane-mesh slices, closed-contour perimeter, handling of multiple contours defined; no global max/min over the body; no convex-hull shortcut without justification; full circumference-vs-height profile stored.
-- Height uses a ground/platform plane, not raw mesh extent.
-- Volume only for sufficiently complete, documented-closure meshes.
-- Each output has units, definition version, algorithm version, quality status, measured/estimated flag.
-- Quality checks and failure flags exist; poor scans rejected.
-- Synthetic-shape unit tests with known dimensions cover the change.
-- No body-fat/BCM/internal-composition inference.
+- Raw recordings (uploaded zips, unpacked Stray folders) are only read; all outputs go to a new run_/fit_/report_ folder.
+- Stray data read as specified: depth uint16 mm, confidence 0-2, intrinsics scaled from the rgb.mp4 size to the
+  depth size, odometry row = depth file = video frame (hidden first packet included).
+- Stage 5: every check has a value, a threshold and a status in run_log.json; no silent fallbacks.
+- Stage 6 (Anny): default "anny" topology only (never "smplx"); shape shared across frames; pose changes bounded
+  and regularised; the fit log records the version, parameters, heading choice, residuals and extent check.
+- Girths: plane slices of the FITTED mesh at fixed vertex-ID landmarks; closed-loop perimeter; multiple loops
+  handled explicitly; units, definition version, height, support and flags stored.
+- Volumes: closed sub-meshes only, cut by skinning weights; sum check logged; never read as composition.
+- Posture: only for joints that are free in the fit; reported as wellness screening, with the change from the
+  model's rest pose; sagittal pelvic tilt marked approximate.
+- Reliability flags propagate to every number; no accuracy better than ±3 cm is stated without our own tape data.
+- No body-fat, muscle or internal-composition inference from geometry; composition only from the Tanita BCM.
+- Licences: no SMPL/SMPL-X/STAR/SUPR/SKEL or other banned dependency (CLAUDE.md list); new dependencies go in
+  docs/licence_register.md.
+- Tests cover the change with known geometry (synthetic bodies, spheres, known joints).
 
 Report findings by severity with file:line references. Don't rewrite working code; propose minimal fixes.

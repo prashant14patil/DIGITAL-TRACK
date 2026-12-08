@@ -196,13 +196,19 @@ def segment_volumes(vertices: np.ndarray, faces: np.ndarray, part_of_vertex: np.
 
 # ---- stage 7: posture --------------------------------------------------------------------------------------------
 
-POSTURE_DEFINITIONS = "bodyscan-posture-0.1"
+POSTURE_DEFINITIONS = "bodyscan-posture-0.2"  # 0.2: pelvis and knees (fit 0.3), change from the rest skeleton
+
+# indicator -> bones that must be free in the fit for it to say anything about the person
+_NEEDS = {"shoulder_height_difference_cm": ("spine03", "clavicle.L", "clavicle.R"),
+          "trunk_side_lean_deg": ("spine03",), "trunk_forward_lean_deg": ("spine03",),
+          "head_forward_cm": ("neck01",), "head_forward_angle_deg": ("neck01",), "head_side_tilt_deg": ("neck01",),
+          "pelvis_side_tilt_deg": ("root",), "pelvis_forward_tilt_deg": ("root",),
+          "knee_angle_left_deg": ("lowerleg01.L",), "knee_angle_right_deg": ("lowerleg01.R",)}
+_NOT_MEASURABLE = {"whole-body lean": "the fitted body stands upright by construction; sway is absorbed",
+                   "spine curvature / scoliosis screening": "too few spine joints are fitted"}
 
 
-def posture(bones: dict, free_bones: tuple[str, ...]) -> dict:
-    """Posture indicators from the fitted joints in the floor frame (z up, floor z=0). Only joints that the fit could
-    move are reported; the rest of the skeleton is the model's rest pose and says nothing about this person.
-    Wellness screening only, never a diagnosis."""
+def _indicators(bones: dict) -> dict[str, float]:
     B = {k: np.asarray(v, float) for k, v in bones.items()}
     eyes = (B["eye.L"] + B["eye.R"]) / 2
     fwd = (eyes - B["neck01"])[:2]
@@ -212,31 +218,62 @@ def posture(bones: dict, free_bones: tuple[str, ...]) -> dict:
     hip_mid = (B["upperleg01.L"] + B["upperleg01.R"]) / 2
 
     def ang(vec, axis):  # degrees from vertical, positive towards axis
-        return round(float(np.degrees(np.arctan2(vec[:2] @ axis, vec[2]))), 1)
+        return float(np.degrees(np.arctan2(vec[:2] @ axis, vec[2])))
 
-    trunk = sh_mid - hip_mid
-    neck = B["head"] - sh_mid
-    out = {"definitions": POSTURE_DEFINITIONS, "free_joints_in_fit": list(free_bones), "indicators": {
-        "shoulder_height_difference_cm": {
-            "value": round(float(B["shoulder01.L"][2] - B["shoulder01.R"][2]) * 100, 1),
-            "sign": "positive = left shoulder higher",
-            "from": "shoulder joints; moved only by the fitted spine (spine03), collarbones not fitted"},
-        "trunk_side_lean_deg": {"value": ang(trunk, right), "sign": "positive = upper body leans to the right",
-                                "from": "hip-joint midpoint to shoulder-joint midpoint; pelvis not fitted"},
-        "trunk_forward_lean_deg": {"value": ang(trunk, fwd), "sign": "positive = upper body leans forward",
-                                   "from": "hip-joint midpoint to shoulder-joint midpoint; pelvis not fitted"},
-        "head_forward_cm": {"value": round(float((B["head"] - sh_mid)[:2] @ fwd) * 100, 1),
-                            "sign": "positive = head joint in front of the shoulder line",
-                            "from": "head joint (skull base) vs shoulder-joint midpoint, horizontal"},
-        "head_forward_angle_deg": {"value": ang(neck, fwd), "sign": "positive = forward",
-                                   "from": "shoulder-joint midpoint to head joint, from vertical"},
-        "head_side_tilt_deg": {"value": ang(neck, right), "sign": "positive = towards the right",
-                               "from": "shoulder-joint midpoint to head joint, from vertical"}},
-        "not_measured": {"pelvis tilt (side or forward)": "pelvis is not a free joint in the fit",
-                         "knee alignment (O/X legs)": "knees are not free joints in the fit",
-                         "whole-body lean": "the fitted body stands upright by construction; sway is absorbed",
-                         "spine curvature / scoliosis screening": "one spine joint only"},
-        "notes": ["absolute values include the body model's own rest posture; compare visits of the same person "
-                  "rather than reading one value against a norm",
-                  "wellness screening only, not a diagnosis"]}
-    return out
+    def knee(side, outward):  # frontal-plane bend at the knee; positive = knee outward (bow-leg direction)
+        h, k, a = B[f"upperleg01.{side}"], B[f"lowerleg01.{side}"], B[f"foot.{side}"]
+        t, sh = k - h, a - k
+        lat = lambda v: np.array([v[:2] @ outward, v[2]])  # noqa: E731
+        t2, s2 = lat(t), lat(sh)
+        return float(np.degrees(np.arctan2(t2[1] * s2[0] - t2[0] * s2[1], t2 @ s2)))
+
+    trunk, neck = sh_mid - hip_mid, B["head"] - sh_mid
+    hl, hr = B["upperleg01.L"], B["upperleg01.R"]
+    pel = B["spine04"] - B["root"]  # moves only with the pelvis (root) rotation
+    return {"shoulder_height_difference_cm": float(B["shoulder01.L"][2] - B["shoulder01.R"][2]) * 100,
+            "trunk_side_lean_deg": ang(trunk, right), "trunk_forward_lean_deg": ang(trunk, fwd),
+            "head_forward_cm": float((B["head"] - sh_mid)[:2] @ fwd) * 100,
+            "head_forward_angle_deg": ang(neck, fwd), "head_side_tilt_deg": ang(neck, right),
+            "pelvis_side_tilt_deg": float(np.degrees(np.arctan2(hl[2] - hr[2], np.linalg.norm((hl - hr)[:2])))),
+            "pelvis_forward_tilt_deg": ang(pel, fwd),
+            "knee_angle_left_deg": knee("L", -right), "knee_angle_right_deg": knee("R", right)}
+
+
+_SIGN = {"shoulder_height_difference_cm": "positive = left shoulder higher",
+         "trunk_side_lean_deg": "positive = upper body leans to the right",
+         "trunk_forward_lean_deg": "positive = upper body leans forward",
+         "head_forward_cm": "positive = head joint in front of the shoulder line",
+         "head_forward_angle_deg": "positive = forward", "head_side_tilt_deg": "positive = towards the right",
+         "pelvis_side_tilt_deg": "positive = left hip joint higher",
+         "pelvis_forward_tilt_deg": "positive = pelvis tipped forward (change from rest is the meaningful part)",
+         "knee_angle_left_deg": "positive = knee outward (bow-leg direction), negative = inward",
+         "knee_angle_right_deg": "positive = knee outward (bow-leg direction), negative = inward"}
+
+
+def posture(bones: dict, free_bones: tuple[str, ...], rest: dict | None = None) -> dict:
+    """Posture indicators from the fitted joints (floor frame, z up). An indicator is reported only if the fit could
+    move the joints it depends on; otherwise it would describe the body model, not the person. With the rest
+    skeleton (same shape, zero pose) each value also carries `rest` and `change_from_rest`: the model's own built-in
+    posture is in every absolute value. Wellness screening only, never a diagnosis."""
+    free = set(free_bones)
+    val = _indicators(bones)
+    rv = _indicators(rest) if rest is not None else None
+    ind, not_measured = {}, dict(_NOT_MEASURABLE)
+    for k, v in val.items():
+        miss = [b for b in _NEEDS[k] if b not in free]
+        if k.startswith(("shoulder",)) and "spine03" in free and miss:
+            pass  # spine03 alone moves the shoulders; collarbones not free: still reported, said in `from`
+        elif miss:
+            not_measured[k] = f"not free in the fit: {', '.join(miss)}"
+            continue
+        e = {"value": round(v, 1), "sign": _SIGN[k],
+             "from": "fitted joints" + (f" (not free: {', '.join(miss)})" if miss else "")}
+        if rv is not None:
+            e["rest"] = round(rv[k], 1)
+            e["change_from_rest"] = round(v - rv[k], 1)
+        ind[k] = e
+    return {"definitions": POSTURE_DEFINITIONS, "free_joints_in_fit": list(free_bones), "indicators": ind,
+            "not_measured": not_measured,
+            "notes": ["compare visits of the same person (change_from_rest where given) rather than reading one "
+                      "value against a norm",
+                      "wellness screening only, not a diagnosis"]}

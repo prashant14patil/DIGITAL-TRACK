@@ -12,8 +12,7 @@ from fastapi.testclient import TestClient
 from digitaltrack.api.app import create_app
 from digitaltrack.api.storage import UploadError, safe_relpath
 
-META = {"recording_type": "R2", "label": "box static", "contains_person": False, "object_kind": "box",
-        "measurements": [{"name": "length", "readings_mm": [400.0, 401.0, 400.5], "instrument": "tape"}]}
+META = {"label": "box static", "contains_person": False, "device_model": "iPad Pro", "notes": "test"}
 
 FILES = {
     "71de12f9/rgb.mp4": os.urandom(300_000),
@@ -137,8 +136,8 @@ def test_subject_id_is_pseudonymous_token_only(client):
     assert r.status_code == 422
 
 
-@pytest.mark.parametrize("patch", [{"recording_type": "R9"}, {"label": ""}, {"camera_distance_m": -1},
-                                   {"measurements": [{"name": "x", "readings_mm": [0]}]}])
+@pytest.mark.parametrize("patch", [{"label": ""}, {"subject_id": "Jane Doe"}, {"notes": "x" * 5000},
+                                   {"contains_person": True}])
 def test_metadata_validation(client, patch):
     assert client.post("/api/uploads", json={**META, **patch}).status_code == 422
 

@@ -431,3 +431,15 @@ dd { margin: 0; font-variant-numeric: tabular-nums; }
 .seg-toggle button.on { background: var(--accent-soft, #e6eefc); border-color: var(--accent, #2457c5); }
 .ok-text { color: var(--ok, #1a7f4b); }
 .viewer canvas { display: block; }
+
+/* ---- Body scan pages (2026-12-08) --------------------------------------------------------------- */
+.scan-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; align-items: start; }
+.scan-grid .viewer { margin: 0; }
+.scan-grid h3:first-child { margin-top: 0; }
+@media (max-width: 900px) { .scan-grid { grid-template-columns: 1fr; } }
+.flags { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+.small { font-size: 12.5px; }
+.log { margin: 10px 0 0; padding: 8px 10px; max-height: 160px; overflow: auto; font-family: var(--mono); font-size: 12px;
+  background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius); white-space: pre-wrap; }
+.rtable tr.on td { background: var(--accent-soft); }
+.links { padding-left: 18px; }

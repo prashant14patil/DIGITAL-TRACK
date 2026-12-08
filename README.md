@@ -1,101 +1,75 @@
-# DIGITAL-TRACK: 360° body scanning POC
+# DIGITAL-TRACK: LiDAR iPad body scan next to the Tanita BCM
 
-A local web application that turns one **Stray Scanner** recording (RGB video + LiDAR depth + confidence +
-odometry/IMU, exported from a LiDAR iPad/iPhone) of a person turning 360° in front of a fixed device into a metric
-3D body surface, a fitted digital human, and shape/posture measurements with a status. The scan assists a
-body composition monitor (BCM); it does not replace it. The device is only a sensor; there is no native iPad app.
-Primary pipeline: Stray export -> load + format checks -> IMU vertical + floor -> subject masks (depth vs empty
-scene, sharpened with RGB) -> body-feature pose graph -> two-pass TSDF with free-space culling -> mesh QC ->
-measurement -> quality report. **Secondary:** ordinary Camera-app RGB video (turntable / silhouette carving).
-Project rules and direction: [CLAUDE.md](CLAUDE.md).
+A Visbody-like report for a clinic that uses the **Tanita BCM**: a 360° LiDAR iPad scan gives a 3D avatar, girths,
+segment volumes and posture. The BCM remains the only source of body composition. The iPad only captures (Stray
+Scanner). All processing runs in Python on a laptop or server.
 
-**Status:** The Stray depth path runs end to end on real recordings (CLI and web upload). Implemented: Stray
-loader, tracked RGB-D pipeline, mesh QC + refined-mesh gate, measurement engine, surface confidence, recording
-check, template avatar, local web app (FastAPI + React/three.js), synthetic test data. **Not done:** scale
-validation with a known-size reference, object/mannequin/human validation, BCM integration. **No accuracy claim
-exists for the real system**; synthetic numbers come from virtual sensors against analytic geometry. Details:
-[docs/architecture.md](docs/architecture.md).
+The base documents are [docs/plan/technical_plan.md](docs/plan/technical_plan.md) and
+[docs/plan/stack_research.md](docs/plan/stack_research.md). Project rules: [CLAUDE.md](CLAUDE.md).
+
+## Pipeline
+
+| stage | what | code |
+|---|---|---|
+| 1 | Stray Scanner recording (RGB video, LiDAR depth, odometry, IMU) | `rgbd/stray.py` |
+| 2-5 | keyframes, person segmentation, point clouds, 360° fusion | `bodyscan/` (`dt scan-fuse`) |
+| 6 | fit the Anny body model (Apache-2.0) in PyTorch | `bodyscan/fit.py` (`dt scan-fit`) |
+| 7 | girths, segment volumes, posture | `bodyscan/measure.py` (`dt scan-measure`) |
+| 8 | report with one Tanita BCM reading | `bodyscan/report.py` (`dt scan-report`) |
+
+The status, the measured limits and the quality flags are in [docs/bodyscan_pipeline.md](docs/bodyscan_pipeline.md).
+**No accuracy claim exists yet.** The tape-measure comparison is still to do
+([docs/capture_and_tape_protocol.md](docs/capture_and_tape_protocol.md), `dt scan-validate`). Until then, quote no
+accuracy better than the published ±3 cm for iPad LiDAR.
 
 ## Repository layout
 
 ```text
-schemas/            JSON Schemas (single source of truth for the data contract)
-docs/               architecture, dataset_spec, capture_protocol, measurement_definitions, validation_protocol
-backend/            Python package `digitaltrack` (src/), tests/, pyproject.toml
-frontend/           React + Vite + three.js upload / result / avatar pages (served by `dt serve`)
-validation/         study configs + analysis
-tools/              synthetic demos, mesh comparison
-data/synthetic/     generated synthetic sessions (git-ignored)
-data/real/          real recordings, uploads and runs (git-ignored; never commit)
+backend/       Python package `digitaltrack` (src/), tests/, tools/licence_report.py
+  bodyscan/    stages 2-8 + validation
+  rgbd/        Stray Scanner reader, feature tracking, upload checks
+  api/         FastAPI: uploads, scan jobs and results, BCM readings
+frontend/      React + Vite + three.js web app (served by `dt serve`)
+capture-app/   draft Swift Playgrounds capture app (untested)
+docs/          plan, pipeline status, capture/tape protocol, licence register, outreach drafts
+data/, results/  local scan data and results (git-ignored; never commit)
 ```
-
-The web app is local only: see [frontend/README.md](frontend/README.md) (`dt serve`). SQLite, authentication and
-longitudinal history are not built yet.
 
 ## Windows setup (PowerShell)
 
-Requires Python 3.11 (`py -0p` should list 3.11). From the repository root:
+Requires Python 3.11. From the repository root:
 
 ```powershell
 py -3.11 -m venv backend\.venv
-backend\.venv\Scripts\python.exe -m pip install --upgrade pip
 backend\.venv\Scripts\python.exe -m pip install -e "backend[dev]"
+cd frontend; npm install; npm run build; cd ..
 ```
 
-Video ingest also needs `ffprobe`/`ffmpeg` on PATH (for example `winget install Gyan.FFmpeg`).
+Decoding `rgb.mp4` also needs `ffmpeg`/`ffprobe` on PATH. The dev build is GPL: do not ship it (see
+[docs/licence_register.md](docs/licence_register.md)).
 
-Optional: activate the venv (`backend\.venv\Scripts\Activate.ps1`; if scripts are blocked run
-`Set-ExecutionPolicy -Scope Process Bypass` first). All commands below also work without activating, by
-calling `backend\.venv\Scripts\python.exe` directly, which is what is shown.
+## Use
 
-## Run the tests
+Web app: `backend\.venv\Scripts\dt.exe serve`, then open http://127.0.0.1:8000. In the app: upload the zip, the scan
+runs, view the results, then make a report with a BCM reading. See [frontend/README.md](frontend/README.md).
+
+CLI (an unpacked Stray folder; it is only read):
+
+```powershell
+backend\.venv\Scripts\dt.exe scan-fuse <stray_folder> --out results\bodyscan
+backend\.venv\Scripts\dt.exe scan-fit results\bodyscan\<rec>\run_<UTC>
+backend\.venv\Scripts\dt.exe scan-report results\bodyscan\<rec>\run_<UTC>\fit_<UTC> --bcm reading.csv
+backend\.venv\Scripts\dt.exe scan-validate sheet.csv --out results\validation\round1
+```
+
+## Tests
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m pytest -q                  # everything (~4-5 min)
-.\.venv\Scripts\python.exe -m pytest -q -m "not slow"    # skip the TSDF reconstruction tests
-.\.venv\Scripts\python.exe -m pytest tests\unit -q       # fast unit tests only
+.\.venv\Scripts\python.exe -m pytest -q
 ```
-
-Expected: all pass, plus 1 `xfail`, a documented known limitation (the quality gate cannot yet detect a bad
-turntable calibration along the camera line of sight). A `PytestRemovedIn10Warning` from Open3D's bundled
-`dash` plugin is harmless.
-
-## Synthetic reconstruction demo
-
-From the repository root:
-
-```powershell
-backend\.venv\Scripts\python.exe tools\synthetic_demo.py
-```
-
-Renders 9 synthetic depth scans (clean, noisy, angle-error, calibration-error, few-view), validates each,
-reconstructs it, and prints dimensional error against analytic truth. Output is in `data\synthetic\demo\`.
-
-## CLI
-
-Stray Scanner recording (primary path). Both arguments are **unpacked** recording folders (not zips): the
-subject turning, and the empty scene from the same mount. The recordings are only read.
-
-```powershell
-backend\.venv\Scripts\dt.exe reconstruct-stray-tracked <subject_folder> --background <empty_scene_folder>
-# writes data\real\processing\<run_id>\ (meshes, quality_report.json, report.html, run_log.json)
-backend\.venv\Scripts\dt.exe reconstruct-stray <subject_folder>    # texture-guided variant, no empty scene
-```
-
-Synthetic sessions:
-
-```powershell
-backend\.venv\Scripts\dt.exe synth --shape torso --out data\synthetic\torso1 --noise-mm 3 --dropout 0.05
-backend\.venv\Scripts\dt.exe validate data\synthetic\torso1
-backend\.venv\Scripts\dt.exe reconstruct data\synthetic\torso1      # writes data\synthetic\torso1\processing\<run_id>\
-```
-
-`--shape` is `cylinder`, `ellipse` or `torso`. Existing session directories are never overwritten.
 
 ## Data safety
 
-Uploaded recordings (Stray zips, videos) are stored byte-for-byte, read-only and SHA-256 checksummed; a zip is
-unpacked into a separate derived copy. Stray depth is read as uint16 mm and converted to float32 metres; extracted
-frames are lossless. Reconstruction only writes under `processing/<run_id>/`. Never commit scan data or videos;
-`.gitignore` excludes `data/`, `scans/`, `results/`, `scan_*/`, videos, meshes and weights.
+Uploaded zips are stored byte-for-byte, read-only and SHA-256 checksummed. Processing works on an unpacked copy.
+Use pseudonymous subject IDs only. Never commit `data/`, `scans/` or `results/`.

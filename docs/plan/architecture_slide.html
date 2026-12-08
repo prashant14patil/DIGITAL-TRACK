@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DIGITAL-TRACK Slide</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0b0f14;--card:#131a22;--card2:#18212b;--ink:#eef2f6;--mut:#93a1b0;--line:#26313d;--ok:#3ddc84;--tan:#4f8dff;--own:#b8c2cc;--red:#ff4d6a;--gold:#ffd166}
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif;position:relative}
+.bgfx{position:absolute;inset:0;background:
+ radial-gradient(900px 520px at 8% 28%,rgba(61,220,132,.13),transparent 70%),
+ radial-gradient(800px 480px at 30% 98%,rgba(79,141,255,.16),transparent 70%),
+ radial-gradient(700px 600px at 96% 60%,rgba(255,209,102,.08),transparent 70%);}
+.dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1.2px);background-size:24px 24px}
+.slide{position:absolute;inset:0;padding:52px 64px 40px}
+.top{display:flex;justify-content:space-between;align-items:flex-start}
+h1{font:700 54px/1 'Space Grotesk',sans-serif;letter-spacing:-.03em}
+h1 span{background:linear-gradient(90deg,var(--ok),var(--tan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--mut);font-size:19px;margin-top:10px}
+.sub b{color:var(--ink);font-weight:600}
+.legend{display:grid;gap:8px;font-size:15px;color:var(--mut);margin-top:6px;white-space:nowrap;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03)}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;border:2px solid;vertical-align:-2px;margin-right:7px}
+.main{position:absolute;left:64px;right:64px;top:184px;bottom:118px}
+.lane{position:absolute;left:0;display:flex;align-items:center;gap:8px;font:700 14px 'Space Grotesk';color:var(--mut)}
+.lane b{font-size:13px;padding:3px 10px;border-radius:20px;color:#0b0f14}
+.cards{position:absolute;left:0;display:grid;gap:22px}
+.ra{top:34px;grid-template-columns:repeat(7,190px)}
+.rb{top:448px;grid-template-columns:repeat(2,300px);gap:40px}
+.c{position:relative;background:linear-gradient(180deg,var(--card2),var(--card));border:1.5px solid var(--line);border-radius:14px;padding:16px 15px 14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.c.ok{border-color:rgba(61,220,132,.55)}.c.tan{border-color:rgba(79,141,255,.6)}
+.ra .c{height:352px;display:flex;flex-direction:column}
+.rb .c{height:256px;display:flex;flex-direction:column}
+.ic{width:54px;height:54px;border-radius:12px;display:grid;place-items:center;margin-bottom:12px;position:relative}
+.ok .ic{background:rgba(61,220,132,.12);color:var(--ok)}.tan .ic{background:rgba(79,141,255,.14);color:var(--tan)}
+.ic svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.num{position:absolute;right:14px;top:14px;font:700 30px 'Space Grotesk';color:rgba(255,255,255,.09)}
+.c h3{font:700 19px/1.15 'Space Grotesk';letter-spacing:-.01em;margin-bottom:8px}
+.m{font-size:14px;font-weight:600;color:var(--ink);opacity:.92}
+.d{font-size:14px;color:var(--mut);margin-top:6px}
+.o{margin-top:auto;font-size:13.5px;font-weight:600;padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.ok .o{color:var(--ok)}.tan .o{color:var(--tan)}
+.o::before{content:"OUT  ";opacity:.6;font-size:11px;letter-spacing:.06em}
+.vf{display:inline-block;font-size:10.5px;color:var(--gold);border:1px solid rgba(255,209,102,.5);border-radius:5px;padding:0 5px;margin-left:3px;vertical-align:1px}
+.hard{position:absolute;top:20px;height:380px;border:2px dashed var(--red);border-radius:20px;box-shadow:0 0 40px rgba(255,77,106,.18),inset 0 0 40px rgba(255,77,106,.06)}
+.hard span{position:absolute;top:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:var(--red);color:#fff;font:700 13px 'Space Grotesk';padding:4px 12px;border-radius:20px}
+.rep{position:absolute;right:0;top:34px;width:300px;height:670px;border-radius:18px;padding:2px;background:linear-gradient(160deg,var(--ok),var(--gold) 50%,var(--tan));box-shadow:0 0 60px rgba(255,209,102,.18)}
+.rep>div{height:100%;border-radius:16px;background:linear-gradient(180deg,#1a2330,#121820);padding:24px 22px;display:flex;flex-direction:column}
+.rep .ic{background:rgba(255,209,102,.14);color:var(--gold)}
+.rep h3{font:700 26px/1.1 'Space Grotesk';margin:4px 0 8px}
+.rep .m{font-size:14px}.rep .d{font-size:14px}
+.chips{display:grid;gap:8px;margin-top:18px}
+.chip{display:flex;align-items:center;gap:10px;font-size:14.5px;font-weight:600;padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.chip i{width:9px;height:9px;border-radius:50%;flex:none}
+.fmt{margin-top:auto;font-size:13px;color:var(--mut);border-top:1px solid var(--line);padding-top:12px}
+svg.wires{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.wl{font:600 15px Inter;fill:var(--mut)}
+.bot{position:absolute;left:64px;right:64px;bottom:40px;height:64px;display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center}
+.avoid{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;border:1.5px solid rgba(255,77,106,.5);background:rgba(255,77,106,.07)}
+.avoid b{font:700 14px 'Space Grotesk';color:var(--red);margin-right:4px;white-space:nowrap}
+.avoid s{font-size:13px;color:#d5dbe1;text-decoration-color:var(--red);text-decoration-thickness:2px;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.05)}
+.note{font-size:13.5px;color:var(--mut);line-height:1.45}
+.note b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div class="bgfx"></div><div class="dots"></div>
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="i1" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><circle cx="12" cy="6" r="1.3"/><path d="M8.5 11h7M8.5 14h7M8.5 17h4"/></symbol>
+  <symbol id="i2" viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="1.5"/><path d="M7 3h12.5a1.5 1.5 0 0 1 1.5 1.5V15"/><path d="M6 15l3-3.5 2.5 2.5 1.5-1.5 2 2.5"/></symbol>
+  <symbol id="i3" viewBox="0 0 24 24"><circle cx="12" cy="7" r="2.6"/><path d="M7.5 20v-4.5a4.5 4.5 0 0 1 9 0V20"/><path d="M3 3h3M18 3h3M3 21h3M18 21h3M3 3v3M21 3v3M3 21v-3M21 21v-3"/></symbol>
+  <symbol id="i4" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5" cy="6" r="1.3"/><circle cx="10" cy="4.5" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="19" cy="9" r="1.3"/><circle cx="7" cy="11" r="1.3"/><circle cx="12" cy="10" r="1.3"/><circle cx="17" cy="13" r="1.3"/><circle cx="5" cy="16" r="1.3"/><circle cx="10" cy="15.5" r="1.3"/><circle cx="14" cy="18" r="1.3"/><circle cx="19" cy="18.5" r="1.3"/><circle cx="9" cy="20" r="1.3"/></g></symbol>
+  <symbol id="i5" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M18 3v3.6h-3.6M6 21v-3.6h3.6"/><circle cx="12" cy="12" r="2.2"/></symbol>
+  <symbol id="i6" viewBox="0 0 24 24"><circle cx="12" cy="4.2" r="2.2"/><path d="M12 6.5v7.5M12 8.5l-6.5 4.5M12 8.5l6.5 4.5M12 14l-3 7M12 14l3 7"/><circle cx="12" cy="8.5" r=".6" fill="currentColor"/><circle cx="12" cy="14" r=".6" fill="currentColor"/></symbol>
+  <symbol id="i7" viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8.5" ry="3.5"/><path d="M3.5 10v4c0 1.9 3.8 3.5 8.5 3.5s8.5-1.6 8.5-3.5v-4"/><path d="M8 13.3v2M12 13.5v2.6M16 13.3v2"/></symbol>
+  <symbol id="b1" viewBox="0 0 24 24"><rect x="3" y="15" width="18" height="5" rx="1.5"/><path d="M7 15V5M17 15V5M5 5h4M15 5h4"/><path d="M6.5 17.5h3M14.5 17.5h3"/></symbol>
+  <symbol id="b2" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 2.5a7 7 0 0 1 6.5 6.5H15z"/></symbol>
+  <symbol id="r" viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M8 17v-3M12 17v-6M16 17v-8"/><path d="M8 7h5"/></symbol>
+ </defs>
+</svg>
+
+<div class="slide">
+ <div class="top">
+  <div>
+   <h1>DIGITAL-TRACK <span>architecture</span></h1>
+   <p class="sub">LiDAR iPad 360&deg; body scan <b>+</b> Tanita BCM <b>&rarr;</b> one Visbody-style report. The BCM stays the core measurement; the scan assists it.</p>
+  </div>
+  <div class="legend">
+   <span><i style="border-color:var(--ok);background:rgba(61,220,132,.15)"></i>Commercial OK (MIT / Apache 2.0 / Apple / own)</span>
+   <span><i style="border-color:var(--tan);background:rgba(79,141,255,.15)"></i>Tanita hardware &amp; software</span>
+   <span><i style="border-color:var(--gold);background:rgba(255,209,102,.15)"></i>Our backend</span>
+  </div>
+ </div>
+
+ <div class="main" id="main">
+  <div class="lane" style="top:0"><b style="background:var(--ok)">TRACK A</b>3D scan &middot; iPad captures, Python processes</div>
+  <div class="hard" id="hard"><span>Hardest part &middot; no turntable</span></div>
+  <div class="cards ra" id="ra"></div>
+  <div class="lane" style="top:414px"><b style="background:var(--tan)">TRACK B</b>Body composition &middot; Tanita BCM</div>
+  <div class="cards rb" id="rb"></div>
+  <div class="rep" id="rep"><div>
+   <div class="ic"><svg><use href="#r"/></svg></div>
+   <h3>Fusion &amp; report</h3>
+   <div class="m">Python backend (our own code)</div>
+   <div class="d">Joins scan results with BCM composition for the same person and visit.</div>
+   <div class="chips">
+    <div class="chip"><i style="background:var(--ok)"></i>3D avatar</div>
+    <div class="chip"><i style="background:var(--ok)"></i>Girths</div>
+    <div class="chip"><i style="background:var(--ok)"></i>Posture screening</div>
+    <div class="chip"><i style="background:var(--ok)"></i>Segment volumes</div>
+    <div class="chip"><i style="background:var(--tan)"></i>Body composition</div>
+    <div class="chip"><i style="background:var(--gold)"></i>Trends over visits</div>
+   </div>
+   <div class="fmt">Web dashboard or PDF</div>
+  </div></div>
+  <svg class="wires" id="wires"></svg>
+ </div>
+
+ <div class="bot">
+  <div class="avoid"><b>Avoid &middot; research-only</b><s>SMPL</s><s>SMPL-X</s><s>STAR</s><s>SKEL</s><s>OpenPose</s><s>SMPLify-X</s><s>BundleFusion</s></div>
+  <div class="note"><b>Composition comes only from the BCM.</b> Posture is wellness screening, not diagnosis. iPad LiDAR girths agree to about &plusmn;3 cm until our tape validation. <span style="color:var(--gold)">verify</span> = licence still to record.</div>
+ </div>
+</div>
+
+<script>
+{
+const A=[
+ ['i1','Capture','iPad Pro LiDAR + Stray Scanner (MIT)','RGB video, 256&times;192 depth, confidence, intrinsics','RGB-D frames'],
+ ['i2','Frame sampling','Python + OpenCV','~36 sharp keyframes, one per ~10&deg;','Keyframes'],
+ ['i3','Person segmentation','Apple Vision / MediaPipe<span class="vf">verify</span>','Removes floor, walls, background','Body mask per frame'],
+ ['i4','Depth to 3D','Open3D (MIT)','Masked depth pixels to 3D points via intrinsics','Partial cloud per frame'],
+ ['i5','Align &amp; fuse','Open3D ICP + TSDF (MIT)','Registers clouds into one 360&deg; body','Full-body point cloud'],
+ ['i6','Body model fit','Anny, NAVER LABS (Apache 2.0) + own PyTorch','Fits a clean template, absorbs sway','Mesh + skeleton + parts'],
+ ['i7','Measurement','trimesh<span class="vf">verify</span> + Apple Vision + own code','Girths by slicing, posture from joints, part volumes','Girths, posture, volumes']
+];
+const B=[
+ ['b1','Tanita BCM','8-electrode multi-frequency BIA','Impedance per body segment','Raw impedance + weight'],
+ ['b2','Composition equations','Built into the BCM','Impedance + height, weight, age, sex','Fat %, muscle, water, segmental']
+];
+const card=(c,s,n)=>`<div class="c ${c}"><span class="num">${n}</span><div class="ic"><svg><use href="#${s[0]}"/></svg></div><h3>${s[1]}</h3><div class="m">${s[2]}</div><div class="d">${s[3]}</div><div class="o">${s[4]}</div></div>`;
+document.getElementById('ra').innerHTML=A.map((s,i)=>card('ok',s,'0'+(i+1))).join('');
+document.getElementById('rb').innerHTML=B.map((s,i)=>card('tan',s,'B'+(i+1))).join('');
+const main=document.getElementById('main'),M=main.getBoundingClientRect();
+const R=el=>{const r=el.getBoundingClientRect();return{l:r.left-M.left,t:r.top-M.top,r:r.right-M.left,b:r.bottom-M.top,cy:(r.top+r.bottom)/2-M.top,cx:(r.left+r.right)/2-M.left}};
+const ca=[...document.querySelectorAll('#ra .c')].map(R),cb=[...document.querySelectorAll('#rb .c')].map(R),rep=R(document.getElementById('rep'));
+const h=document.getElementById('hard');h.style.left=(ca[4].l-14)+'px';h.style.width=(ca[5].r-ca[4].l+28)+'px';
+let w=`<defs>
+<linearGradient id="ga" gradientUnits="userSpaceOnUse" x1="${ca[6].r}" x2="${rep.l}" y1="0" y2="0"><stop offset="0" stop-color="#3ddc84"/><stop offset="1" stop-color="#ffd166"/></linearGradient>
+<linearGradient id="gb" gradientUnits="userSpaceOnUse" x1="${cb[1].r}" x2="${rep.l}" y1="0" y2="0"><stop offset="0" stop-color="#4f8dff"/><stop offset="1" stop-color="#ffd166"/></linearGradient>
+<marker id="ha" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3ddc84"/></marker>
+<marker id="hy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ffd166"/></marker>
+<marker id="hb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4f8dff"/></marker>
+</defs>`;
+for(let i=0;i<6;i++){const y=ca[i].t+40;w+=`<line x1="${ca[i].r+2}" y1="${y}" x2="${ca[i+1].l-3}" y2="${y}" stroke="#3ddc84" stroke-width="2.5" marker-end="url(#ha)"/>`}
+const y7=ca[6].t+40;
+w+=`<path d="M${ca[6].r+2} ${y7}H${rep.l-4}" stroke="url(#ga)" stroke-width="3" fill="none" marker-end="url(#hy)"/>`;
+w+=`<line x1="${cb[0].r+3}" y1="${cb[0].cy}" x2="${cb[1].l-4}" y2="${cb[1].cy}" stroke="#4f8dff" stroke-width="2.5" marker-end="url(#hb)"/>`;
+const yb=cb[1].cy;
+w+=`<path d="M${cb[1].r+2} ${yb}H${rep.l-4}" stroke="url(#gb)" stroke-width="3" fill="none" marker-end="url(#hy)"/>`;
+w+=`<text class="wl" x="${(cb[1].r+rep.l)/2}" y="${yb-40}" text-anchor="middle">Tanita export</text>`;
+w+=`<text class="wl" x="${(cb[1].r+rep.l)/2}" y="${yb-17}" text-anchor="middle" style="fill:#6f7d8c;font-weight:500">USB &middot; RS-232 &middot; Bluetooth &middot; CSV</text>`;
+w+=`<text class="wl" x="${(cb[1].r+rep.l)/2}" y="${yb+30}" text-anchor="middle" style="fill:#6f7d8c;font-weight:500">fat %, muscle, water</text>`;
+main.querySelector('#wires').innerHTML=w;
+}
+</script>
+</body>
+</html>

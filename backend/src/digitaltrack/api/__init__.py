@@ -1,1 +1,1 @@
-"""Local web API (FastAPI). Phase: capture upload only; no processing is triggered from here yet."""
+"""Local web API (FastAPI): uploads of Stray Scanner zips, body-scan jobs (digitaltrack.bodyscan) and BCM readings."""

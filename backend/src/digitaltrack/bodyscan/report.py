@@ -201,12 +201,15 @@ def _html(rec: dict, png_b64: str) -> str:
     if sc.get("posture"):
         p = sc["posture"]
         unit = {"cm": "cm", "deg": "°"}
+        def _chg(x, u):
+            return "–" if x.get("change_from_rest") is None else f"{x['change_from_rest']:+.1f} {u}"
         prow = "".join(f"<tr><td>{e(k.rsplit('_', 1)[0].replace('_', ' ').capitalize())}</td>"
-                       f"<td class=num>{x['value']:+.1f} {unit[k.rsplit('_', 1)[1]]}</td><td>{e(x['sign'])}</td></tr>"
+                       f"<td class=num>{x['value']:+.1f} {unit[k.rsplit('_', 1)[1]]}</td>"
+                       f"<td class=num>{_chg(x, unit[k.rsplit('_', 1)[1]])}</td><td>{e(x['sign'])}</td></tr>"
                        for k, x in p["indicators"].items())
         nm = "".join(f"<li>{e(k)}: {e(r)}</li>" for k, r in p["not_measured"].items())
         extra += ("<h2>Posture indicators (wellness screening, not a diagnosis)</h2><table><tr><th>Indicator</th>"
-                  f"<th class=num>Value</th><th>Sign</th></tr>{prow}</table>" + _rel_html(p)
+                  f"<th class=num>Value</th><th class=num>Change from model rest</th><th>Sign</th></tr>{prow}</table>" + _rel_html(p)
                   + "<ul>" + "".join(f"<li>{e(n)}</li>" for n in p["notes"]) + "</ul>"
                   + f"<h3>Not measured</h3><ul>{nm}</ul>")
     img = f"<img alt='fitted body, front and side' src='data:image/png;base64,{png_b64}'>" if png_b64 else ""

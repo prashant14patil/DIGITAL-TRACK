@@ -1,10 +1,9 @@
 # fixtures
 
-Tiny committed sample sessions. Everything here is SYNTHETIC (no real person, no real capture).
+Tiny committed test data.
 
-* `session_v0_1_0_cylinder/`: a **frozen schema v0.1.0 session** (12 views, 48x64 depth, cylinder r=0.15 m,
-  h=0.6 m) written on 2026-11-23 by the unmodified v0.1.0 writer, before schema v0.2.0 existed. It is the
-  backward-compatibility reference: tests must keep validating, loading, migrating and reconstructing it.
-  **Never regenerate or edit it**; its checksums are part of the test.
-
-Other tests render synthetic data on the fly into pytest temp directories.
+* `stray_real_layout/`: the first 6 frames of a **real empty-scene** Stray Scanner recording (2026-11-25, fixed
+  iPad, no person), copied verbatim (depth, confidence, odometry, IMU, camera matrix; no video). It locks in the
+  real export layout for `rgbd/stray.py`. **Never edit it.**
+* `support/` (in `tests/`, not here): the synthetic RGB-D scene generator and a fake fit folder, built on the fly
+  into pytest temp directories. Nothing there is real data.

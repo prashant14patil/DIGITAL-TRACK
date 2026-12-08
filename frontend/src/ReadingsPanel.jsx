@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "./api.js";
-import { CATEGORIES, SEGMENTS, formatDate } from "./demoData.js";
+import { CATEGORIES, SEGMENTS, formatDate } from "./bcmFields.js";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const num = (v) => (v === "" || v == null ? null : Number(v));
@@ -35,7 +35,7 @@ export default function ReadingsPanel({ data, onChange }) {
 
   return (
     <section className="card readings">
-      <h3>My readings</h3>
+      <h3>Tanita BCM readings</h3>
       <p className="muted">Type values from your Tanita printout. They are stored on this computer exactly as entered
         and are not checked against the scan. Nothing is classified for you: pick a category only if the printout shows one.</p>
 

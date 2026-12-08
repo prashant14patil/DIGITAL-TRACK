@@ -1,1 +1,1 @@
-"""Comparison of reconstructed geometry against independent physical references (tape, known objects)."""
+"""Accuracy and repeatability statistics against tape measurements (used by digitaltrack.bodyscan.validate)."""
