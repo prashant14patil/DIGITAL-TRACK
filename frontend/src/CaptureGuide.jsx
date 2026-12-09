@@ -21,7 +21,14 @@ export default function CaptureGuide({ open = false }) {
           <h3>Person</h3>
           <ul>
             <li>Barefoot (or thin socks). Close-fitting clothes with some print; shorts or leggings, not jeans. Hair tied up.</li>
-            <li>A-pose: arms 30 to 45° out, clear of the torso; feet hip-width apart on a floor mark.</li>
+            <li><strong>A-pose, held for the whole turn</strong> (the scan checks it and marks numbers it affects as not reliable):
+              <ul>
+                <li>Both arms straight, 30 to 45° out from the body, the same on both sides, at the sides (not in front or behind).</li>
+                <li>A clear gap between arms and body at waist and hip height: a fist-width or more; hands do not touch the thighs.</li>
+                <li>Feet hip-width apart (about 20 to 30 cm between the ankles) on a floor mark; weight on both feet.</li>
+                <li>Stand tall, look straight ahead, breathe normally; do not hold the breath or pull the belly in.</li>
+              </ul>
+            </li>
             <li>Turn slowly in place, one full turn in 40 to 60 s, and keep going about 30° past the start.</li>
           </ul>
           <h3>Accuracy</h3>

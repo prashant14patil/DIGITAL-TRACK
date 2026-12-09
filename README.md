@@ -16,6 +16,7 @@ The base documents are [docs/plan/technical_plan.md](docs/plan/technical_plan.md
 | 6 | fit the Anny body model (Apache-2.0) in PyTorch | `bodyscan/fit.py` (`dt scan-fit`) |
 | 7 | girths, segment volumes, posture | `bodyscan/measure.py` (`dt scan-measure`) |
 | 8 | report with one Tanita BCM reading | `bodyscan/report.py` (`dt scan-report`) |
+| 2-7 ×K | median of K keyframe sets + processing spread (web default K=3) | `bodyscan/ensemble.py` (`dt scan-run`) |
 
 The status, the measured limits and the quality flags are in [docs/bodyscan_pipeline.md](docs/bodyscan_pipeline.md).
 **No accuracy claim exists yet.** The tape-measure comparison is still to do
@@ -56,6 +57,7 @@ runs, view the results, then make a report with a BCM reading. See [frontend/REA
 CLI (an unpacked Stray folder; it is only read):
 
 ```powershell
+backend\.venv\Scripts\dt.exe scan-run <stray_folder> --out results\bodyscan\<rec> --k 3   # all of stages 2-7, median of 3
 backend\.venv\Scripts\dt.exe scan-fuse <stray_folder> --out results\bodyscan
 backend\.venv\Scripts\dt.exe scan-fit results\bodyscan\<rec>\run_<UTC>
 backend\.venv\Scripts\dt.exe scan-report results\bodyscan\<rec>\run_<UTC>\fit_<UTC> --bcm reading.csv

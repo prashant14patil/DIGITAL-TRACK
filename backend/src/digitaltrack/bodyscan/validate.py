@@ -27,6 +27,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .ensemble import reported_measurements
+
 VALIDATE_VERSION = "bodyscan-validate-0.1"
 GIRTHS = ("waist", "hip", "chest")
 
@@ -77,7 +79,7 @@ def run_validation(sheet: list[dict], out_dir: str | Path, base: str | Path = ".
         if not mf.is_file():
             excluded.append({"scan": s["scan"], "reason": f"no measurements.json in {fd}"})
             continue
-        m = json.loads(mf.read_text(encoding="utf-8"))
+        m = reported_measurements(fd)  # ensemble medians when the scan was processed K times
         for g in GIRTHS:
             gm = m["girths"].get(g, {})
             v = gm.get("value_m")

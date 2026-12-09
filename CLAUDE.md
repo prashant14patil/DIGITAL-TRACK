@@ -84,7 +84,40 @@ Stages 5 and 6 are the hard engineering (no turntable angle). The fitted model i
       were 27 cm below the floor). 12-01 runs agree within 1 cm / 2.3 deg; needs tape + a repeat capture
       2026-12-08: the pipeline is now deterministic. Open3D's threaded floor RANSAC was replaced by a seeded one: the
       same recording gave chest 96.0 vs 98.3 cm before the fix; now girths repeat within 0.4 mm. See
-      docs/bodyscan_pipeline.md "Determinism".)
+      docs/bodyscan_pipeline.md "Determinism".
+      Processing spread (same recording, floor seed varied): girth SD 3.9/4.0/2.7 cm under fit 0.6. Fit 0.7 (annealed
+      trimmed loss) brings it to 2.9/2.6/1.8 cm and volume SD 6.1 -> 3.1 L. Still as large as the +/-3 cm LoA:
+      next is median-of-K processing or the per-frame pose fit. See "Processing spread and fit 0.7".
+      2026-12-09 median of K: `dt scan-run` / web default K=3 (bin_phase keyframe sets, ensemble.py); reports median
+      + range, flags range > provisional SPREAD_LIMITS. First real run: waist/hip/chest 91.0/103.5/99.1 cm, ranges
+      2.3/1.9/0.5 cm, 391 s.
+      2026-12-09 body avatar viewer (BodyAvatar.jsx, bodyscan/display.py): fitted avatar with colours from the scan's
+      own fused cloud (87 % of vertices seen directly on ba10116ca4), 360° turn, segment-fat view from BCM categories,
+      timeline; DEMO readings (frontend only, assumptions in demoReadings.js, never saved or reported).
+      Fit 0.8 (2026-12-09): heading starts compared on the untrimmed loss. Fit 0.7 fitted the synthetic body 180 deg
+      round without a face hint (posture mirrored, test_fit_recovers_known_posture failed); real 0.7 fits used the
+      face hint and were not affected (8-22 deg off the face). Synthetic margin now front 0.034 vs back 0.046
+      (untrimmed) instead of 0.0238 vs 0.0242 (trimmed). OPEN: the posture test failed once in a slow full-suite run
+      (211 s), then passed 5 times in a row; detail not captured.
+      2026-12-09 texture (bodyscan/texture.py, texture-0.1): 2048^2 UV atlas (Anny UVs, CC0) baked from the 1920x1440
+      RGB keyframes with raycast visibility + 3x3 LiDAR depth agreement (stops wall colour at the outline); 70 % of
+      texels seen on ba10116ca4, rest blended from the per-vertex colours; ~30 s; served as avatar_textured.glb.
+      2026-12-09 stage 2: loops that agree are re-used as certain edges when Open3D prunes them all (85 deg drift
+      case; the failed run now passes).
+      2026-12-09 A-pose check (measure.pose_check, apose-0.1, PROVISIONAL limits): arm angle/swing from the per-group
+      fitted skeletons (fit_state group_bone_heads; synthetic within 2 deg), left/right difference, arm gap at
+      waist/hip, feet apart; each pose error marks only the measurements it affects "not reliable" (flags "pose: ...")
+      and gives advice; shown in web list/panel and report. The dress code is still to come from the user.
+      2026-12-09 standard A-pose avatar (standard_pose.py): fitted shape re-posed to one fixed A-pose (arms 30 deg,
+      feet 25 cm) for display, with the scan's own texture; viewer default. Tested on 68 fits: girths are NOT steadier
+      in the standard pose (SD equal within ~0.3 cm), so measurements stay on the scanned-pose fit.
+      2026-12-09 sway test, NOT adopted: per-group spine/neck(/root) freedom (FitParams.group_bones, default arms only)
+      on 6 keyframe sets of ba10116ca4: no steadier (waist SD 0.85 -> 1.11/0.89 cm), girths +5-6 cm, volume +6.6 L,
+      residual -0.6 mm only. Fit 0.8 stays. See docs/bodyscan_pipeline.md "Per-group spine/pelvis freedom".
+      2026-12-09 standard outfits (frontend/src/garments/, DISPLAY ONLY): Segment fat look shows male tee + shorts or
+      female racerback tank + shorts by profile sex (Male/Female toggle). Semi-transparent 3 mm shells from Anny faces,
+      cut lines as data (garment_rules.json -> frontend/scripts/make_garments.py -> anny_garments.json). No backend
+      module may read them (test_display_isolation.py); a before/after dt scan-run on ba10116ca4 was bit-identical.)
 - [ ] Compare scan girths with tape measurements on the same people
       (tooling ready 2026-12-08: `dt scan-validate`, protocol + sheet in docs/capture_and_tape_protocol.md)
 - [ ] Decide turntable vs free rotation based on the first results

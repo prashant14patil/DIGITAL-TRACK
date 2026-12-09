@@ -194,6 +194,127 @@ def segment_volumes(vertices: np.ndarray, faces: np.ndarray, part_of_vertex: np.
                       "geometry only: a volume says nothing about fat, muscle or density"]}
 
 
+# ---- stage 7: A-pose check ---------------------------------------------------------------------------------------
+
+POSE_DEFINITIONS = "bodyscan-apose-0.1"
+# PROVISIONAL (2026-12-09): the capture protocol's A-pose, not yet tied to measured girth error. To be confirmed by the
+# repeat + tape round (docs/capture_and_tape_protocol.md). arm_clearance_min_mm = the fit's scan trim distance
+# (FitParams.trim_scan_m, 3 cm): an arm closer than that to the torso can be fitted as torso and vice versa.
+POSE_LIMITS = {"arm_angle_min_deg": 20.0, "arm_angle_max_deg": 50.0, "arm_forward_max_deg": 20.0,
+               "arm_asymmetry_max_deg": 15.0, "arm_clearance_min_mm": 30.0,
+               "feet_apart_min_cm": 15.0, "feet_apart_max_cm": 45.0}
+CLEARANCE_GIRTHS = ("waist", "hip")
+
+
+def pose_check(bones: dict, vertices: np.ndarray, part_of_vertex: np.ndarray, girth_heights: dict,
+               group_bones: list[dict] | None = None) -> dict:
+    """How far the fitted body is from the protocol A-pose, and which measurements that affects.
+
+    The fitted joints and surface are the person's pose.
+    arm angle    upper arm (shoulder -> elbow joint) from vertical, in the frontal plane; forward = sagittal swing.
+                 With `group_bones` (the posed skeleton of each group of views: the fit gives each group its own arm
+                 rotation) the median over groups, plus the range over groups; else the base pose (which leaves part
+                 of the arm pose in the group rotations: 4-9 deg off on the synthetic test)
+    clearance    waist and hip: smallest distance from fitted arm vertices within +-3 cm of the girth height to the
+                 trunk (and legs, for the hip); None = no arm at that height. Not for the chest: its slice is just
+                 under the armpit, where the arm meets the torso in any pose (8 mm on Anny's own A-pose), and the
+                 chest is only taken where the arms are separate loops
+    feet apart   horizontal distance between the ankle joints
+    `effects` maps a measurement (girth name, "volumes", "posture") to flags; `advice` says how to stand instead.
+    """
+    from scipy.spatial import cKDTree
+    L = POSE_LIMITS
+    B = {k: np.asarray(v, float) for k, v in bones.items()}
+
+    def frame(b):  # (forward, person's right) in the floor plane
+        f = ((b["eye.L"] + b["eye.R"]) / 2 - b["neck01"])[:2]
+        f = f / np.linalg.norm(f)
+        return f, np.array([f[1], -f[0]])
+
+    def arm(b, s, out_sign):
+        f, r = frame(b)
+        ua = b[f"lowerarm01.{s}"] - b[f"upperarm01.{s}"]
+        return (float(np.degrees(np.arctan2(ua[:2] @ (out_sign * r), -ua[2]))),
+                float(np.degrees(np.arctan2(ua[:2] @ f, -ua[2]))))
+
+    poses = [{k: np.asarray(v, float) for k, v in g.items()} for g in group_bones] if group_bones else [B]
+    items: dict = {"arm_source": f"median over {len(poses)} view groups" if group_bones else "base pose"}
+    effects: dict[str, list[str]] = {}
+    advice: list[str] = []
+
+    def add(targets, flag):
+        for t in targets:
+            effects.setdefault(t, []).append(flag)
+
+    for s, side, sign in (("L", "left", -1.0), ("R", "right", 1.0)):
+        a = np.array([arm(b, s, sign) for b in poses])
+        abd, fw = float(np.median(a[:, 0])), float(np.median(a[:, 1]))
+        items[f"arm_angle_{side}_deg"] = round(abd, 1)
+        items[f"arm_forward_{side}_deg"] = round(fw, 1)
+        if group_bones:
+            items[f"arm_angle_{side}_range_over_views_deg"] = round(float(np.ptp(a[:, 0])), 1)
+        if abd < L["arm_angle_min_deg"]:
+            add(("chest", "waist", "volumes"), f"{side} arm {abd:.0f} deg from the body < {L['arm_angle_min_deg']:.0f} "
+                                               "(arm close to the torso; torso sides partly hidden)")
+            advice.append(f"Move the {side} arm further out from the body ({L['arm_angle_min_deg']:.0f}-"
+                          f"{L['arm_angle_max_deg']:.0f} deg, a fist-width or more between arm and waist).")
+        elif abd > L["arm_angle_max_deg"]:
+            add(("chest",), f"{side} arm raised {abd:.0f} deg > {L['arm_angle_max_deg']:.0f} (raising the arm lifts "
+                            "the shoulder and armpit and changes the chest)")
+            advice.append(f"Lower the {side} arm to {L['arm_angle_min_deg']:.0f}-{L['arm_angle_max_deg']:.0f} deg "
+                          "from the body.")
+        if abs(fw) > L["arm_forward_max_deg"]:
+            add(("chest", "waist", "hip"), f"{side} arm swung {'forward' if fw > 0 else 'back'} {abs(fw):.0f} deg "
+                                           f"> {L['arm_forward_max_deg']:.0f} (arm hides the torso from some views)")
+            advice.append(f"Keep the {side} arm at the side of the body, not in front or behind.")
+    asym = abs(items["arm_angle_left_deg"] - items["arm_angle_right_deg"])
+    items["arm_asymmetry_deg"] = round(asym, 1)
+    if asym > L["arm_asymmetry_max_deg"]:
+        add(("posture",), f"arms {asym:.0f} deg apart in angle > {L['arm_asymmetry_max_deg']:.0f} (a lopsided stance "
+                          "shifts shoulder height and trunk lean)")
+        advice.append("Hold both arms at the same angle.")
+
+    trunk = part_of_vertex == PARTS.index("trunk")
+    legs = np.isin(part_of_vertex, [PARTS.index("left_leg"), PARTS.index("right_leg")])
+    arms = {"left": part_of_vertex == PARTS.index("left_arm"), "right": part_of_vertex == PARTS.index("right_arm")}
+    clear: dict = {}
+    for g, z in girth_heights.items():
+        if z is None or g not in CLEARANCE_GIRTHS:
+            continue
+        body = cKDTree(vertices[trunk | legs] if g == "hip" else vertices[trunk])
+        band = np.abs(vertices[:, 2] - z) <= 0.03
+        per = {}
+        for side, am in arms.items():
+            a = vertices[am & band]
+            per[side] = round(float(body.query(a)[0].min()) * 1000, 1) if len(a) else None
+        clear[g] = per
+        close = {sd: d for sd, d in per.items() if d is not None and d < L["arm_clearance_min_mm"]}
+        if close:
+            add((g,), "arm close to the torso at this height: " + ", ".join(f"{sd} {d:.0f} mm" for sd, d in
+                                                                           close.items())
+                + f" < {L['arm_clearance_min_mm']:.0f} mm (arm and torso can merge in the scan)")
+            advice.append(f"Keep a clear gap between arms and body at {g} height.")
+    items["arm_clearance_mm"] = clear
+
+    feet = float(np.linalg.norm((B["foot.L"] - B["foot.R"])[:2])) * 100
+    items["feet_apart_cm"] = round(feet, 1)
+    if feet < L["feet_apart_min_cm"]:
+        add(("volumes",), f"feet {feet:.0f} cm apart < {L['feet_apart_min_cm']:.0f} (thighs touch; left/right leg "
+                          "split and inner thighs not seen)")
+        advice.append(f"Stand with the feet about hip-width apart ({L['feet_apart_min_cm']:.0f}-"
+                      f"{L['feet_apart_max_cm']:.0f} cm).")
+    elif feet > L["feet_apart_max_cm"]:
+        add(("hip",), f"feet {feet:.0f} cm apart > {L['feet_apart_max_cm']:.0f} (stance outside the protocol; its "
+                      "effect on the hip girth is not measured)")
+        advice.append(f"Bring the feet closer, about hip-width ({L['feet_apart_min_cm']:.0f}-"
+                      f"{L['feet_apart_max_cm']:.0f} cm).")
+    advice = list(dict.fromkeys(advice))
+    return {"definitions": POSE_DEFINITIONS, "limits": dict(L), "limits_status": "provisional (capture protocol); "
+            "not yet tied to measured girth error", "measured": items, "status": "ok" if not effects else
+            "not A-pose", "effects": effects, "advice": advice,
+            "source": "fitted joints and surface (stage 6)"}
+
+
 # ---- stage 7: posture --------------------------------------------------------------------------------------------
 
 POSTURE_DEFINITIONS = "bodyscan-posture-0.2"  # 0.2: pelvis and knees (fit 0.3), change from the rest skeleton

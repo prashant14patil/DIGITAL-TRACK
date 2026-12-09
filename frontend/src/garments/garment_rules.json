@@ -1,0 +1,66 @@
+{
+  "version": "garment-rules-0.2",
+  "note": "Display-only clothing for the body avatar viewer; never read by the measurement pipeline. Cut lines are evaluated once on the Anny template (default topology) by frontend/scripts/make_garments.py, which writes anny_garments.json: per garment the Anny faces it touches plus a signed edge field per face corner (> 0 inside), which the viewer clips at 0 (edge) and band_m (trim). Anny's face numbering is the same for every scan, every shape and both poses, so the lines follow each body. Edit a number here, re-run the script (backend venv), rebuild/reload the viewer. Coordinates: template metres, z up, person's front -y, person's left +x. Fractions are along the line between two joints of the template skeleton (bone heads).",
+  "landmarks": {
+    "hip": "upperleg01",
+    "knee": "lowerleg01",
+    "shoulder": "upperarm01",
+    "elbow": "lowerarm01",
+    "neck": "neck01"
+  },
+  "cuts": {
+    "waist_line": {
+      "frac_hip_to_neck": 0.19,
+      "about": "shorts waistband top = shirt hem, at the hip line (fraction of hip joint -> neck01 height)"
+    },
+    "sleeve_end": {
+      "frac_shoulder_to_elbow": 0.38,
+      "about": "short sleeve ends about a third of the way down the upper arm (0.38 of shoulder joint -> elbow; the joint sits below the shoulder top), cut square to the upper arm"
+    },
+    "leg_end": {
+      "frac_hip_to_knee": 0.62,
+      "about": "shorts legs end at mid-thigh, above the knee, cut square to the thigh"
+    },
+    "crew_neck": {
+      "drop_front_m": 0.008,
+      "drop_back_m": 0.0,
+      "about": "neckline height below neck01, front and back (linear in between)"
+    },
+    "tank_armhole": {
+      "strap_outer_frac_of_shoulder_x": 0.62,
+      "armpit_drop_m": 0.075,
+      "about": "sleeveless: trunk wider than this fraction of the shoulder joint's sideways distance is open above the armpit (shoulder joint height minus armpit_drop_m)"
+    },
+    "tank_scoop_front": {
+      "half_width_m": 0.07,
+      "depth_m": 0.085,
+      "about": "modest scoop neckline in front: half-ellipse below the neck"
+    },
+    "tank_racerback": {
+      "x_top_frac_of_shoulder_x": 0.62,
+      "x_bottom_m": 0.055,
+      "bottom_drop_m": 0.12,
+      "about": "back straps narrow from the shoulder strap width down to x_bottom_m at (shoulder joint height - bottom_drop_m), leaving the shoulder blades free"
+    }
+  },
+  "garments": {
+    "tee": "fitted short-sleeve crew-neck T-shirt: trunk above the waist line + upper arm to the sleeve end, crew neckline",
+    "tank": "fitted full-length racerback tank: trunk above the waist line, no sleeves, modest front scoop, racerback",
+    "shorts": "fitted mid-thigh compression shorts: trunk below the waist line + thighs to the leg end"
+  },
+  "outfits": {
+    "male": [
+      "tee",
+      "shorts"
+    ],
+    "female": [
+      "tank",
+      "shorts"
+    ]
+  },
+  "band_m": 0.012,
+  "part_scale_m": 0.05,
+  "field_unit_m": 0.0005,
+  "field_clamp": 120,
+  "about_fields": "band_m: width of the lighter trim along every garment edge. part_scale_m: weight given to body-part borders (skinning weights) against the metric cut lines. field_unit_m / field_clamp: storage step and range of the edge field (0.5 mm steps, +-6 cm)."
+}

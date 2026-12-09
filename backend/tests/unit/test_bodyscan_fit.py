@@ -185,6 +185,18 @@ def test_fit_recovers_known_posture(truth):
         tol = 0.5 if k.endswith("_cm") else 1.5
         assert abs(got[k]["change_from_rest"] - t["change_from_rest"]) <= tol, (k, got[k], t)
     assert truth_p["pelvis_side_tilt_deg"]["change_from_rest"] < -2  # the pose really moves the pelvis
+    # A-pose check: the fitted arm angles and swing match the truth (the truth swings the arms ~16 deg)
+    from digitaltrack.bodyscan.measure import pose_check, vertex_parts
+    parts = vertex_parts(model)
+    t_pc = pose_check(tb, v, parts, {})["measured"]
+    names = list(res["bones"])
+    groups = [{n: gb[i] for i, n in enumerate(names)} for gb in res["group_bones"]]
+    g_pc = pose_check(res["bones"], res["vertices"], parts, {}, group_bones=groups)["measured"]
+    arm = ("arm_angle_left_deg", "arm_angle_right_deg", "arm_forward_left_deg", "arm_forward_right_deg")
+    diffs = {k: (g_pc[k], t_pc[k]) for k in arm}
+    assert all(abs(a - b) <= 3.0 for a, b in diffs.values()), diffs  # 2026-12-09: within 2.0 deg
+    assert abs(t_pc["arm_forward_left_deg"]) > 10  # the truth really swings the arms
+    assert abs(g_pc["feet_apart_cm"] - t_pc["feet_apart_cm"]) <= 1.5
 
 
 def test_front_hint_chooses_heading(truth):
@@ -226,3 +238,92 @@ def test_extent_flags():
     add_quality_flags(m, run, sunk)
     assert m["girths"]["waist"]["reliability"] == "not reliable"
     assert any("feet -275.0 mm" in f for f in m["girths"]["waist"]["flags"])
+
+
+# ---- A-pose check (stage 7) --------------------------------------------------------------------------------------
+
+def _set_arm(bones, s, abd_deg, fwd_deg=0.0):
+    """Copy of bones with the upper arm `s` (L/R) pointing abd_deg out and fwd_deg forward from vertical."""
+    b = {k: np.asarray(v, float).copy() for k, v in bones.items()}
+    f = ((b["eye.L"] + b["eye.R"]) / 2 - b["neck01"])[:2]
+    f /= np.linalg.norm(f)
+    r = np.array([f[1], -f[0]]) * (1 if s == "R" else -1)
+    length = np.linalg.norm(b[f"lowerarm01.{s}"] - b[f"upperarm01.{s}"])
+    d = np.array([*(np.tan(np.radians(abd_deg)) * r + np.tan(np.radians(fwd_deg)) * f), -1.0])
+    b[f"lowerarm01.{s}"] = b[f"upperarm01.{s}"] + length * d / np.linalg.norm(d)
+    return b
+
+
+def test_pose_check_flags_only_what_it_affects(truth):
+    from digitaltrack.bodyscan.measure import girths, pose_check, vertex_parts
+    model, v, faces, bones = truth
+    parts = vertex_parts(model)
+    hz = {k: x.get("height_m") for k, x in girths(v, faces, bones)["girths"].items()}
+    ok = pose_check(bones, v, parts, hz)
+    assert ok["status"] == "ok" and not ok["effects"], ok["effects"]  # Anny's own A-pose passes
+    assert ok["measured"]["arm_clearance_mm"]["waist"]["left"] > 100
+    assert "chest" not in ok["measured"]["arm_clearance_mm"]  # the chest slice is under the armpit in any pose
+
+    low = pose_check(_set_arm(_set_arm(bones, "L", 10), "R", 10), v, parts, hz)
+    assert low["status"] == "not A-pose"
+    assert set(low["effects"]) == {"chest", "waist", "volumes"}
+    assert any("further out" in a for a in low["advice"])
+
+    lopsided = pose_check(_set_arm(_set_arm(bones, "L", 48), "R", 25), v, parts, hz)
+    assert set(lopsided["effects"]) == {"posture"}
+    assert lopsided["measured"]["arm_asymmetry_deg"] == pytest.approx(23, abs=0.5)
+
+    raised = pose_check(_set_arm(_set_arm(bones, "L", 60), "R", 60), v, parts, hz)
+    assert set(raised["effects"]) == {"chest"}
+
+    swung = pose_check(_set_arm(_set_arm(bones, "L", 35, 30), "R", 35, 30), v, parts, hz)
+    assert set(swung["effects"]) == {"chest", "waist", "hip"}
+    assert swung["measured"]["arm_forward_left_deg"] == pytest.approx(30, abs=0.5)
+
+    b = {k: np.asarray(x, float).copy() for k, x in bones.items()}
+    mid = (b["foot.L"] + b["foot.R"]) / 2
+    b["foot.L"], b["foot.R"] = mid + (b["foot.L"] - mid) * 0.2, mid + (b["foot.R"] - mid) * 0.2
+    assert set(pose_check(b, v, parts, hz)["effects"]) == {"volumes"}
+
+
+def test_pose_effects_mark_measurements_not_reliable():
+    from digitaltrack.bodyscan.pipeline import add_quality_flags
+    m = {"girths": {g: {"value_m": 0.9, "support": {"residual_median_mm": 3.0}} for g in ("waist", "hip", "chest")},
+         "volumes": {"total_l": 70.0}, "posture": {"indicators": {}},
+         "pose_check": {"effects": {"chest": ["left arm raised"], "posture": ["arms lopsided"]}}}
+    add_quality_flags(m, {"status": "pass", "stages": {"5_fusion": {"split_half": {"p95_mm": 5.0}}}}, None)
+    assert m["girths"]["chest"]["reliability"] == "not reliable"
+    assert "pose: left arm raised" in m["girths"]["chest"]["flags"]
+    assert m["girths"]["waist"]["reliability"] == "ok" and m["girths"]["hip"]["reliability"] == "ok"
+    assert m["volumes"]["reliability"] == "ok"
+    assert m["posture"]["reliability"] == "not reliable"
+
+
+# ---- standard A-pose body (display; measurement where it proved steadier) ----------------------------------------
+
+def test_standard_body_keeps_shape_and_hits_pose(truth):
+    """The fitted shape in the standard pose: same bone lengths as the shape at zero pose (shape kept), the target
+    arm angles and stance reached, upright, centred, on the floor."""
+    from digitaltrack.bodyscan.fit import PHENOTYPES
+    from digitaltrack.bodyscan.standard_pose import STANDARD, _shape_theta, standard_body
+    model = truth[0]
+    q = 1 / (1 + np.exp(-np.array([0.4, 0.3, -0.5, 0.8, 0.2, 0.1])))  # the truth's phenotypes after the sigmoid
+    ph = dict(zip(PHENOTYPES, q))
+    sb = standard_body(ph, 1.02, model=model)
+    a = sb["achieved"]
+    assert abs(a["arm_angle_left_deg"] - STANDARD["arm_angle_deg"]) < 0.5
+    assert abs(a["arm_angle_right_deg"] - STANDARD["arm_angle_deg"]) < 0.5
+    assert abs(a["arm_forward_left_deg"]) < 0.5 and abs(a["arm_forward_right_deg"]) < 0.5
+    assert abs(a["feet_apart_cm"] - STANDARD["feet_apart_cm"]) < 0.3
+    v = sb["vertices"]
+    assert abs(v[:, 2].min()) < 1e-9
+    body = AnnyBody(model, FitParams(groups=1, device="cpu"))
+    with torch.no_grad():
+        _, b0, _, _ = body.build(_shape_theta(body, ph, 1.02), with_groups=False)
+    b0 = b0[0].numpy()
+    bs = np.array([sb["bones"][n] for n in body.labels])
+    # bone lengths along each chain are pose-invariant: parent-child distances must match
+    for child, parent in (("lowerarm01.L", "upperarm01.L"), ("wrist.R", "lowerarm01.R"), ("lowerleg01.L", "upperleg01.L"),
+                          ("foot.R", "lowerleg01.R"), ("head", "neck01")):
+        i, j = body.labels.index(child), body.labels.index(parent)
+        assert abs(np.linalg.norm(bs[i] - bs[j]) - np.linalg.norm(b0[i] - b0[j])) < 1e-4

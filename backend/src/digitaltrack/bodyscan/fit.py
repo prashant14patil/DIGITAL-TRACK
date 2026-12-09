@@ -27,13 +27,18 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
-FIT_VERSION = "bodyscan-anny-fit-0.7"  # 0.2: priors 1000x weaker, model->scan term off (synthetic girth bias)
+FIT_VERSION = "bodyscan-anny-fit-0.8"  # 0.2: priors 1000x weaker, model->scan term off (synthetic girth bias)
 # 0.3: pelvis (root), clavicles and knees free too, for posture; rest skeleton (same shape, zero pose) returned
 # 0.4: twist about each bone's own long axis penalised (0.3 twisted the left leg 55 deg at the hip and 85 deg at the
 #      knee, cancelling out: invisible in the outline, so unconstrained by the scan)
 # 0.5: optional front hint (frontal faces in the RGB keyframes, facing.py) chooses among the heading starts
 # 0.6: floor contact: each posed body's lowest point is pulled to the stage-5 floor (z = 0). Without it the 12-02 fit
 #      put the feet 16-27 cm below the floor (fitted height 2.03 m for a 1.75 m tall scan)
+# 0.7: trimmed scan-to-body terms (annealed 10 -> 3 cm): outliers no longer inflate the body; girth spread over
+#      repeated processing of one recording down about 30 %
+# 0.8: heading starts compared on the untrimmed loss (all scan points). With 0.7's trimmed loss a backwards body
+#      could win when no face hint exists: the synthetic posed body came out 180 deg round, posture mirrored
+#      (shoulder difference +3.0 vs -3.8 cm). Real 0.7 fits used the face hint and were 8-22 deg off the face
 PHENOTYPES = ("gender", "age", "muscle", "weight", "height", "proportions")
 BASE_BONES = ("upperarm01.L", "upperarm01.R", "lowerarm01.L", "lowerarm01.R", "upperleg01.L", "upperleg01.R",
               "spine03", "neck01")
@@ -45,6 +50,7 @@ GROUP_BONES = ("upperarm01.L", "upperarm01.R", "lowerarm01.L", "lowerarm01.R")
 class FitParams:
     groups: int = 9
     pose_bones: tuple = POSE_BONES  # bones with a shared fitted rotation (BASE_BONES = fit 0.2)
+    group_bones: tuple = GROUP_BONES  # bones that get an extra rotation per group of views (sway / arm motion)
     points_per_frame: int = 800
     iters: int = 500
     warmup_iters: int = 80
@@ -54,13 +60,15 @@ class FitParams:
     lr: float = 0.02
     huber_m: float = 0.01
     support_m: float = 0.05
-    trim_scan_m: float = 0.03  # fit 0.7; >0: scan points farther than this from the current body are left out of the scan-to-body
-    #                           terms (outliers such as doubled surfaces then stop pulling the surface outwards).
-    #                           2026-12-08, 7 stage-5 runs of one recording: girth SD 3.9/4.0/2.7 -> 2.0/2.0/1.4 cm
-    #                           (waist/hip/chest), volume SD 6.1 -> 2.5 L; docs/bodyscan_pipeline.md "Processing spread"
-    trim_start: float = 0.4  # fraction of iters by which the trim distance has reached trim_scan_m
-    trim_from_m: float = 0.0  # >0: trim distance shrinks linearly from this (iteration 0) to trim_scan_m (trim_start);
-    #                           0: no trimming before trim_start
+    # fit 0.7, robust scan-to-body terms: scan points farther than the trim distance from the current body are left
+    # out, so outliers (doubled surfaces from sway, stray points) stop pulling the surface outwards. The distance
+    # shrinks from trim_from_m (start) to trim_scan_m (at trim_start of the iterations), so arms that have not yet
+    # rotated in still count early on. 2026-12-08, 7 stage-5 runs of one recording, girth SD waist/hip/chest
+    # 3.9/4.0/2.7 -> 2.9/2.6/1.8 cm, volume 6.1 -> 3.1 L; trimming at 3 cm from the start gave 2.0/2.0/1.4 cm but
+    # put the clean synthetic chest 14 mm low (docs/bodyscan_pipeline.md "Processing spread").
+    trim_scan_m: float = 0.03
+    trim_from_m: float = 0.10
+    trim_start: float = 0.4
     w_point_to_point: float = 0.2
     w_model_to_scan: float = 0.0  # off: on synthetic Anny it biased girths ~-1 cm (with) vs -0.5 cm (without)
     # priors are relative to the data term (Huber in metres: a 2 mm residual costs ~2e-4); v0.1 used weights
@@ -117,7 +125,7 @@ class AnnyBody:
         labels = list(model.bone_labels)
         self.labels = labels
         self.base_idx = [labels.index(b) for b in p.pose_bones]
-        self.group_idx = [labels.index(b) for b in GROUP_BONES]
+        self.group_idx = [labels.index(b) for b in p.group_bones]
         with torch.no_grad():
             out = model(pose_parameters=torch.eye(4, device=p.device).repeat(1, model.bone_count, 1, 1),
                         phenotype_kwargs={k: torch.full((1,), 0.5, device=p.device) for k in model.phenotype_labels})
@@ -166,7 +174,7 @@ class AnnyBody:
                 "yaw": torch.tensor(float(yaw0), device=d, requires_grad=True),
                 "scale": torch.tensor(0.0, device=d, requires_grad=True),
                 "t": torch.tensor([float(t0[0]), float(t0[1]), 0.0], device=d, requires_grad=True),
-                "g_rot": torch.zeros(groups, len(GROUP_BONES), 3, device=d, requires_grad=True),
+                "g_rot": torch.zeros(groups, len(self.p.group_bones), 3, device=d, requires_grad=True),
                 "g_rigid_rot": torch.zeros(groups, 3, device=d, requires_grad=True),
                 "g_rigid_t": torch.zeros(groups, 3, device=d, requires_grad=True)}
 
@@ -320,9 +328,16 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
     starts = []
     for k in range(4):
         yaw0 = yaw_face_cam + k * math.pi / 2
-        th_k, loss = run(yaw0, p.warmup_iters, p.iters)
+        th_k, loss_trim = run(yaw0, p.warmup_iters, p.iters)
+        # Starts are compared on ALL scan points (untrimmed). The trimmed loss leaves out the points a body does not
+        # explain, so a body facing backwards could score lower (2026-12-09: fit 0.7 fitted the synthetic body
+        # 180 deg round when no face hint was given; posture came out mirrored).
+        with torch.no_grad():
+            vk, *_ = body.build(th_k)
+            loss = float(loss_fn(th_k, assign(vk.cpu().numpy(), 0.0)))
         st = {"yaw_deg": round(math.degrees(yaw0) % 360, 1), "faces_camera_at_kf0": k == 0,
-              "loss": round(loss, 6), "front_deg_after_warmup": round(front_deg(th_k), 1)}
+              "loss": round(loss, 6), "loss_trimmed": round(loss_trim, 6),
+              "front_deg_after_warmup": round(front_deg(th_k), 1)}
         if front_hint_deg is not None:
             st["off_face_front_deg"] = round(off(front_deg(th_k), front_hint_deg), 1)
         starts.append(st)
@@ -343,7 +358,7 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
     log(f"stage 6: fitted, loss {loss:.5f}")
 
     with torch.no_grad():
-        vg, _, ph, s = body.build(theta)
+        vg, bg, ph, s = body.build(theta)
         vn, bn, _, _ = body.build(theta, with_groups=False)
         rest = {k: (torch.zeros_like(x) if k == "base_rot" else x) for k, x in theta.items()}
         _, br, _, _ = body.build(rest, with_groups=False)
@@ -389,4 +404,4 @@ def fit(frames: list[np.ndarray], camera_xy, p: FitParams | None = None, model=N
     }
     return {"report": report, "vertices": vn, "faces": faces, "bones": {b: bn[i] for i, b in enumerate(body.labels)},
             "bones_rest": {b: br[i] for i, b in enumerate(body.labels)},
-            "group_vertices": vg, "points": pts, "residual_points": np.stack([allz, resid], axis=1)}
+            "group_vertices": vg, "group_bones": bg.cpu().numpy().astype(np.float64), "points": pts, "residual_points": np.stack([allz, resid], axis=1)}

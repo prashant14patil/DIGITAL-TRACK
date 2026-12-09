@@ -120,18 +120,29 @@ def _posture(m: dict) -> dict | None:
             "definitions": p["definitions"]}
 
 
+def _pose(m: dict) -> dict:
+    pc = m.get("pose_check")
+    if not pc:
+        return {"status": "not checked", "note": "measured before the A-pose check existed"}
+    return {"status": pc["status"], "measured": pc["measured"], "limits": pc["limits"],
+            "limits_status": pc["limits_status"], "advice": pc["advice"], "affects": sorted(pc["effects"])}
+
+
 def build_report(fit_dir: str | Path, bcm: dict | None, subject_id: str | None = None,
                  scan_date: str | None = None) -> dict:
     """Report dict from a fit folder (measurements.json, fit_state.npz) and an optional load_bcm() result."""
+    from .ensemble import reported_measurements
     fit_dir = Path(fit_dir)
-    m = json.loads((fit_dir / "measurements.json").read_text(encoding="utf-8"))
+    m = reported_measurements(fit_dir)  # ensemble medians when the scan was processed K times
     run_log = json.loads((fit_dir.parent / "run_log.json").read_text(encoding="utf-8"))
     girths = {}
     for name, g in m["girths"].items():
         v = g.get("value_m")
         girths[name] = {"value_cm": None if v is None else round(v * 100, 1),
                         "height_above_floor_cm": None if g.get("height_m") is None else round(g["height_m"] * 100, 1),
-                        "reliability": g.get("reliability", "not assessed"), "flags": g.get("flags", [])}
+                        "reliability": g.get("reliability", "not assessed"), "flags": g.get("flags", []),
+                        "processing_range_cm": None if not g.get("processing_spread")
+                        else round(g["processing_spread"]["range"] * 100, 1)}
     rec = {"report_version": REPORT_VERSION, "created_utc": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
            "subject_id": subject_id, "claims": CLAIMS,
            "scan": {"fit_folder": str(fit_dir), "recording": Path(run_log["input"]["recording"]).name,
@@ -141,7 +152,8 @@ def build_report(fit_dir: str | Path, bcm: dict | None, subject_id: str | None =
                     "fitted_body_height_cm": round(m["height_of_fitted_body_m"] * 100, 1),
                     "fitted_body_height_note": "height of the fitted model, not a stadiometer height",
                     "lidar_limits_of_agreement_cm": LIDAR_LOA_CM,
-                    "volumes": _volumes(m), "posture": _posture(m)},
+                    "volumes": _volumes(m), "posture": _posture(m), "pose_check": _pose(m),
+                    "processing": m.get("ensemble") or {"note": "single processing run; processing spread unknown"}},
            "bcm": None, "pairing": None}
     if bcm is not None:
         rec["bcm"] = {"reading": bcm["reading"], "source": bcm["source"], "skipped_rows": len(bcm["skipped_rows"]),
@@ -170,6 +182,8 @@ def _html(rec: dict, png_b64: str) -> str:
     rows = []
     for name, g in sc["girths"].items():
         val = "-" if g["value_cm"] is None else f"{g['value_cm']:.1f} cm"
+        if g.get("processing_range_cm") is not None:
+            val += f" <small>(range {g['processing_range_cm']:.1f})</small>"
         rel = g["reliability"]
         flags = "".join(f"<li>{e(f)}</li>" for f in g["flags"])
         rows.append(f"<tr><td>{e(name.capitalize())}</td><td class=num>{val}</td>"
@@ -212,6 +226,22 @@ def _html(rec: dict, png_b64: str) -> str:
                   f"<th class=num>Value</th><th class=num>Change from model rest</th><th>Sign</th></tr>{prow}</table>" + _rel_html(p)
                   + "<ul>" + "".join(f"<li>{e(n)}</li>" for n in p["notes"]) + "</ul>"
                   + f"<h3>Not measured</h3><ul>{nm}</ul>")
+    pc = sc.get("pose_check") or {"status": "not checked"}
+    pm = pc.get("measured", {})
+    if pc["status"] == "ok":
+        pose_html = "<p><span class='rel ok'>A-pose ok</span>: the person stood within the capture A-pose.</p>"
+    elif pc["status"] == "not checked":
+        pose_html = "<p class=muted>A-pose not checked for this scan.</p>"
+    else:
+        pose_html = ("<p><span class='rel bad'>Not in A-pose</span>: affected measurements ("
+                     + e(", ".join(pc["affects"])) + ") are marked not reliable; a new scan in A-pose is advised.</p><ul>"
+                     + "".join(f"<li>{e(a)}</li>" for a in pc["advice"]) + "</ul>")
+    if pm:
+        pose_html += (f"<p class=muted>Arms {pm['arm_angle_left_deg']}° (left) / {pm['arm_angle_right_deg']}° (right) "
+                      f"out from the body, feet {pm['feet_apart_cm']} cm apart; targets "
+                      f"{pc['limits']['arm_angle_min_deg']:.0f}-{pc['limits']['arm_angle_max_deg']:.0f}° and "
+                      f"{pc['limits']['feet_apart_min_cm']:.0f}-{pc['limits']['feet_apart_max_cm']:.0f} cm "
+                      f"({e(pc['limits_status'])}).</p>")
     img = f"<img alt='fitted body, front and side' src='data:image/png;base64,{png_b64}'>" if png_b64 else ""
     claims = "".join(f"<li>{e(c)}</li>" for c in rec["claims"])
     subj = e(rec["subject_id"] or "-")
@@ -236,9 +266,13 @@ font-variant-numeric:tabular-nums;white-space:nowrap}} ul{{margin:0;padding-left
 <p class=muted>Front and side views of the body model fitted to the scan; lines mark the girth heights.
 Fitted model height {sc['fitted_body_height_cm']} cm ({e(sc['fitted_body_height_note'])}).</p></section>
 </div>
+<h2>Capture pose (A-pose check)</h2>{pose_html}
 <h2>Girths (scan geometry)</h2>
 <table><tr><th>Girth</th><th class=num>Value</th><th>Reliability</th><th>Flags</th></tr>{''.join(rows)}</table>
-<p class=muted>Definitions {e(sc['girth_definitions'])}; scale validated: {'yes' if sc['scale_validated'] else 'no'}.</p>
+<p class=muted>Definitions {e(sc['girth_definitions'])}; scale validated: {'yes' if sc['scale_validated'] else 'no'}.
+Processing: {e(sc['processing']['note'])}{'' if not sc['processing'].get('failed') else f" ({len(sc['processing']['failed'])} failed)"}.
+A range is how much the value moved between keyframe sets of this one recording, before any capture-to-capture
+difference.</p>
 {extra}
 <h2>About these numbers</h2><ul>{claims}</ul>
 </body></html>
@@ -255,7 +289,7 @@ def write_report(fit_dir: str | Path, bcm_path: str | Path | None = None, bcm_da
     rec = build_report(fit_dir, bcm, subject_id=subject_id, scan_date=scan_date)
     st = np.load(fit_dir / "fit_state.npz")
     bones = {str(n): h for n, h in zip(st["bone_names"], st["bone_heads"])}
-    m = json.loads((fit_dir / "measurements.json").read_text(encoding="utf-8"))
+    m = json.loads((fit_dir / "measurements.json").read_text(encoding="utf-8"))  # shown body's own slice heights
     heights = {k: g.get("height_m") for k, g in m["girths"].items()}
     png = _views_png(st["vertices"].astype(np.float64), st["faces"], bones, heights)
     out = Path(out) if out else fit_dir / f"report_{rec['created_utc']}"

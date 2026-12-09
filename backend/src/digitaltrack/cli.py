@@ -1,4 +1,4 @@
-"""Command line (plan 2026-12-07): dt scan-fuse | scan-fit | scan-measure | scan-report | scan-validate | serve |
+"""Command line (plan 2026-12-07): dt scan-run | scan-fuse | scan-fit | scan-measure | scan-report | scan-validate | serve |
 inspect-upload. Pipeline: docs/bodyscan_pipeline.md."""
 
 from __future__ import annotations
@@ -66,6 +66,24 @@ def _cmd_scan_fit(args) -> int:
     return 0
 
 
+def _cmd_scan_run(args) -> int:
+    from .bodyscan.ensemble import reported_measurements, run_ensemble
+    rep = run_ensemble(args.recording, args.out, k=args.k, workers=args.workers,
+                       argv=["dt", "scan-run", *sys.argv[2:]])
+    print(json.dumps(reported_measurements(rep), indent=2))
+    try:  # avatar colours and texture for the viewer, as the web runner makes them (display only)
+        from .bodyscan.display import make_display
+        from .bodyscan.texture import bake_texture
+        make_display(rep)
+        bake_texture(rep, progress=print)
+        from .bodyscan.standard_pose import make_standard_display
+        make_standard_display(rep)
+    except Exception as e:  # noqa: BLE001
+        print(f"avatar colours/texture not made ({type(e).__name__}: {e}); the viewer makes them on first open")
+    print(f"shown body / ensemble.json: {rep}")
+    return 0
+
+
 def _cmd_scan_measure(args) -> int:
     from .bodyscan.pipeline import measure_fit
     print(json.dumps(measure_fit(args.fit), indent=2))
@@ -125,6 +143,13 @@ def main(argv: list[str] | None = None) -> int:
     sf.add_argument("--no-rgb", action="store_true", help="skip RGB (no sharpness, colours or texture features)")
     sf.add_argument("--spacing", choices=["angle", "time"], default="angle", help="keyframe spacing (default angle)")
     sf.set_defaults(fn=_cmd_scan_fuse)
+
+    srun = sub.add_parser("scan-run", help="stages 2-7 K times (keyframe sets shifted by 1/K bin), median + spread")
+    srun.add_argument("recording", help="unpacked Stray Scanner folder (only read)")
+    srun.add_argument("--out", required=True, help="output folder, e.g. results/bodyscan/<rec> (git-ignored)")
+    srun.add_argument("--k", type=int, default=3, help="number of keyframe sets (members)")
+    srun.add_argument("--workers", type=int, default=None, help="parallel processes (default k)")
+    srun.set_defaults(fn=_cmd_scan_run)
 
     sfit = sub.add_parser("scan-fit", help="plan 2026-12-07 stages 6-7: fit Anny to a scan-fuse run, slice girths")
     sfit.add_argument("run", help="a scan-fuse run folder (results/bodyscan/<rec>/run_<UTC>)")

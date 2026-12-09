@@ -14,7 +14,12 @@ export default function App() {
   const [tab, setTab] = useState("scans");
   const [health, setHealth] = useState(null);
   const [scans, setScans] = useState([]);
-  const [open, setOpen] = useState(null);
+  // the open scan lives in the address (#scan=<id>) so a reload or a bookmark opens the same scan
+  const [open, setOpenState] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("scan"));
+  const setOpen = useCallback((id) => {
+    setOpenState(id);
+    window.history.replaceState(null, "", id ? `#scan=${encodeURIComponent(id)}` : window.location.pathname);
+  }, []);
   const [readings, setReadings] = useState({ readings: [] });
   const [err, setErr] = useState("");
 

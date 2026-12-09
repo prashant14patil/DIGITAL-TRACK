@@ -167,3 +167,22 @@ def test_plane_ransac_is_repeatable_and_finds_the_plane():
     n, d, inl = r1
     assert abs(abs(n[1]) - 1) < 1e-3 and abs(abs(d) - 1.5) < 0.01  # largest plane first
     assert len(inl) >= 6000
+
+
+def test_angle_bins_shift_with_bin_phase():
+    from digitaltrack.bodyscan.keyframes import select_keyframes_by_angle
+    views = _flat_views(400, conf_level=2)
+    idx = list(range(400))
+    ang = np.linspace(0.0, 399.0, 400)  # 1 deg per frame, overshoot to 399 deg
+    sharp = {i: float(i % 7) for i in idx}  # best frame differs inside each bin
+    p0 = KeyframeParams(n_keyframes=8)
+    k0, r0 = select_keyframes_by_angle(views, idx, ang, p0, sharp)
+    k5, r5 = select_keyframes_by_angle(views, idx, ang, KeyframeParams(n_keyframes=8, bin_phase=0.5), sharp)
+    assert len(k0) == len(k5) == 8 and r0["bin_offset_deg"] == 0 and r5["bin_offset_deg"] == 22.5
+    assert all(0 <= ang[i] < 360 for i in k0)
+    assert all(22.5 <= ang[i] < 382.5 for i in k5)  # uses the overshoot past 360
+    assert set(k0) != set(k5)
+    # without overshoot, the first frames wrap to the end of the turn
+    k5w, _ = select_keyframes_by_angle(views[:360], idx[:360], ang[:360], KeyframeParams(n_keyframes=8, bin_phase=0.5),
+                                       {i: sharp[i] for i in idx[:360]})
+    assert len(k5w) == 8 and any(ang[i] < 22.5 for i in k5w)

@@ -20,8 +20,16 @@ accuracy can be stated (CLAUDE.md: nothing better than the published +/-3 cm). T
    - **Barefoot** (or thin socks), no shoes. The body model has bare feet and the fit sets its soles on the floor:
      a shoe sole makes the fitted body 2-3 cm too low. Shoes and jeans were the worst-fitting regions on the
      2026-12-01/02 recordings (10 % of points 3-6 cm off at the feet).
-   - **Pose**: A-pose, arms about 30 to 45 degrees out, so the arms stay off the torso at chest height. Feet
-     hip-width apart.
+   - **Pose**: A-pose, held for the whole turn. The scan checks it after the fit (`pose_check` in
+     measurements.json) and marks every measurement a pose error affects as not reliable, so a scan out of
+     A-pose has to be repeated:
+     - both arms straight, 30 to 45 degrees out from the body (check limits 20-50), the **same on both sides**
+       (difference at most 15), at the sides of the body, not swung forward or back (at most 20);
+     - a clear gap between arm and body at waist and hip height (a fist-width; the check needs at least 3 cm);
+       hands do not touch the thighs;
+     - feet hip-width apart, about 20 to 30 cm between the ankles (check limits 15-45 cm), weight on both feet;
+     - stand tall, look ahead, breathe normally; do not hold the breath or pull the belly in.
+     The operator watches the arms during the turn: people tend to drop or swing one arm as they step round.
    - **Turn**: in place on a floor mark, slowly, in small steps, one full turn in about 40 to 60 s. Keep turning
      about 30 degrees past the start position: the overlap is what closes the loop.
 5. **Scan 2**: step off, step back on, repeat step 4. This gives repeatability, which needs no tape.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 
 import pytest
@@ -101,3 +102,28 @@ def test_results_name_is_safe():
     assert results_name(Path("x/ba10116ca4")) == "ba10116ca4"
     n = results_name(Path("x/my scan (2)"))
     assert n == "my_scan__2_" and _ID.fullmatch(f"{n}~{RUN}~{FIT}")
+
+
+def test_ensemble_members_are_hidden_and_medians_shown(app):
+    c, _, tmp = app
+    from digitaltrack.bodyscan.ensemble import combine
+    root = tmp / "results" / "rec02"
+    ds = []
+    for i, w in enumerate([0.90, 0.93, 0.91]):
+        d = fake_fit(root, f"run_2026120{i}T100000Z", FIT)
+        m = json.loads((d / "measurements.json").read_text())
+        m["girths"]["waist"]["value_m"] = w
+        (d / "measurements.json").write_text(json.dumps(m))
+        ds.append(d)
+    ens = combine(ds)
+    rep = ds[2]
+    (rep / "ensemble.json").write_text(json.dumps({"version": "t", "k": 3, "succeeded": 3,
+                                                    "members": [{"bin_phase": j / 3} for j in range(3)],
+                                                    **{k: v for k, v in ens.items() if k != "representative"}}))
+    for d in ds[:2]:
+        (d / "ensemble_member.json").write_text("{}")
+    lst = c.get("/api/scans").json()
+    assert [s["id"] for s in lst] == [f"rec02~run_20261202T100000Z~{FIT}"]
+    assert lst[0]["girths_cm"]["waist"] == 91.0 and lst[0]["processing"] == "median of 3 keyframe sets"
+    d = c.get(f"/api/scans/{lst[0]['id']}").json()
+    assert d["measurements"]["girths"]["waist"]["processing_spread"]["range"] == 0.03

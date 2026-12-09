@@ -12,6 +12,7 @@ A scan id is "<recording>~<run>~<fit>"; ids are checked against a strict pattern
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import traceback
@@ -31,6 +32,11 @@ _ID = re.compile(r"^[A-Za-z0-9_.-]{1,80}~run_\d{8}T\d{6}Z~fit_\d{8}T\d{6}Z$")
 _REPORT = re.compile(r"^report_\d{8}T\d{6}Z$")
 
 
+# One avatar bake (display colours / texture) at a time. 2026-12-09: the viewer asks for avatar_textured.glb and
+# texture.json together; two parallel bakes of one fit (two ffmpeg decoders, Open3D raycasting in two threads)
+# crashed the server with a segmentation fault.
+_BAKE_LOCK = threading.Lock()
+
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -45,17 +51,27 @@ def results_name(recording: Path) -> str:
     return (re.sub(r"[^A-Za-z0-9_.-]", "_", Path(recording).name).strip(".") or "recording")[:80]
 
 
+ENSEMBLE_K = int(os.environ.get("DIGITALTRACK_ENSEMBLE_K", "3"))
+
+
 def default_runner(recording: Path, out_dir: Path, subject_id: str, progress: Callable[[str], None]) -> Path:
-    """Stages 2-8 on one Stray recording; runs go to out_dir (results root / results_name). Returns the fit folder."""
-    from ..bodyscan.pipeline import run_fit, run_stray
+    """Stages 2-8 on one Stray recording, processed ENSEMBLE_K times (median of K keyframe sets, ensemble.py); runs go
+    to out_dir (results root / results_name). Returns the representative fit folder."""
+    from ..bodyscan.ensemble import run_ensemble
     from ..bodyscan.report import write_report
 
-    run_dir = run_stray(recording, out_dir, argv=["web", "scan"], progress=progress)
-    log = _read(run_dir / "run_log.json")
-    if log["status"] not in ("pass", "warn"):
-        raise RuntimeError(f"stage 5 status {log['status']}: {log.get('error') or 'see run_log.json'}")
-    fit_dir = run_fit(run_dir, argv=["web", "scan"], progress=progress)
+    fit_dir = run_ensemble(recording, out_dir, k=ENSEMBLE_K, argv=["web", "scan"], progress=progress)
     write_report(fit_dir, subject_id=subject_id or None)
+    from ..bodyscan.display import make_display
+    from ..bodyscan.texture import bake_texture
+    try:  # avatar colours and texture for the viewer; the scan result does not depend on them
+        make_display(fit_dir)
+        progress("avatar texture from the RGB keyframes")
+        bake_texture(fit_dir, progress=progress)
+        from ..bodyscan.standard_pose import make_standard_display
+        make_standard_display(fit_dir)
+    except Exception as e:  # noqa: BLE001
+        progress(f"avatar colours/texture not made ({type(e).__name__}: {e}); the viewer retries on first open")
     return fit_dir
 
 
@@ -161,7 +177,8 @@ class ScanManager:
         return d
 
     def summary(self, d: Path) -> dict:
-        m = _read(d / "measurements.json") or {}
+        from ..bodyscan.ensemble import reported_measurements
+        m = reported_measurements(d) or {}
         fl = _read(d / "fit_log.json") or {}
         g = m.get("girths", {})
         return {"id": self.scan_id(d), "recording": d.parent.parent.name, "run": d.parent.name, "fit": d.name,
@@ -172,12 +189,15 @@ class ScanManager:
                 "volume_total_l": (m.get("volumes") or {}).get("total_l"),
                 "height_cm": None if m.get("height_of_fitted_body_m") is None
                 else round(m["height_of_fitted_body_m"] * 100, 1),
-                "has_report": any(_REPORT.fullmatch(p.name) for p in d.iterdir() if p.is_dir())}
+                "has_report": any(_REPORT.fullmatch(p.name) for p in d.iterdir() if p.is_dir()),
+                "processing": (m.get("ensemble") or {}).get("note", "single run"),
+                "pose": (m.get("pose_check") or {}).get("status")}  # None: measured before the A-pose check
 
     def scans(self) -> list[dict]:
         if not self.results_root.is_dir():
             return []
-        out = [self.summary(p.parent) for p in self.results_root.glob("*/run_*/fit_*/measurements.json")]
+        out = [self.summary(p.parent) for p in self.results_root.glob("*/run_*/fit_*/measurements.json")
+               if not (p.parent / "ensemble_member.json").is_file()]  # ensemble members: shown via their median
         return sorted(out, key=lambda s: s["fit"], reverse=True)
 
     def detail(self, scan_id: str) -> dict:
@@ -187,7 +207,8 @@ class ScanManager:
         f5 = (run_log.get("stages") or {}).get("5_fusion") or {}
         s6 = fl.get("stage_6_fit") or {}
         reports = sorted(p.name for p in d.iterdir() if p.is_dir() and _REPORT.fullmatch(p.name))
-        return {**self.summary(d), "measurements": _read(d / "measurements.json"),
+        from ..bodyscan.ensemble import reported_measurements
+        return {**self.summary(d), "measurements": reported_measurements(d),
                 "stage5": {"status": run_log.get("status"), "checks": f5.get("checks", []),
                            "split_half": f5.get("split_half")},
                 "fit_check": {k: s6.get(k) for k in ("fit_version", "residual_scan_to_body_mm", "heading", "extent_check_mm",
@@ -237,6 +258,72 @@ def make_scans_router(mgr: ScanManager, readings: ReadingStore) -> APIRouter:
     @r.get("/{scan_id}/avatar.ply")
     def avatar(scan_id: str):
         return FileResponse(_fit(scan_id) / "avatar.ply", media_type="application/octet-stream")
+
+    def _display(scan_id: str) -> Path:
+        from ..bodyscan.display import make_display
+        d = _fit(scan_id)
+        try:
+            with _BAKE_LOCK:
+                make_display(d)  # once per fit folder; display only
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(500, f"display data could not be made: {type(e).__name__}: {e}")
+        return d
+
+    @r.get("/{scan_id}/avatar_colour.ply")
+    def avatar_colour(scan_id: str):
+        """Fitted avatar with colours from the scan's own RGB (what the person wore), display only."""
+        return FileResponse(_display(scan_id) / "avatar_colour.ply", media_type="application/octet-stream")
+
+    def _texture(scan_id: str) -> Path:
+        from ..bodyscan.texture import bake_texture
+        d = _fit(scan_id)
+        try:
+            with _BAKE_LOCK:
+                bake_texture(d)  # once per fit folder (~30 s); needs the original recording; display only
+        except Exception as e:  # noqa: BLE001  (the viewer falls back to the per-vertex colours)
+            raise HTTPException(409, f"texture not available: {type(e).__name__}: {e}")
+        return d
+
+    @r.get("/{scan_id}/avatar_textured.glb")
+    def avatar_textured(scan_id: str):
+        """Fitted avatar with a texture baked from the full-resolution RGB keyframes, display only."""
+        return FileResponse(_texture(scan_id) / "avatar_textured.glb", media_type="model/gltf-binary")
+
+    @r.get("/{scan_id}/texture.json")
+    def texture(scan_id: str):
+        """Body part per textured-mesh vertex and texture coverage, display only."""
+        return FileResponse(_texture(scan_id) / "texture.json", media_type="application/json")
+
+    def _standard(scan_id: str) -> Path:
+        from ..bodyscan.standard_pose import make_standard_display
+        d = _fit(scan_id)
+        try:
+            with _BAKE_LOCK:
+                make_standard_display(d)  # once per fit folder (~5 s); display only
+        except Exception as e:  # noqa: BLE001  (the viewer falls back to the pose as scanned)
+            raise HTTPException(409, f"standard A-pose not available: {type(e).__name__}: {e}")
+        return d
+
+    @r.get("/{scan_id}/standard.json")
+    def standard(scan_id: str):
+        """The fitted body in one standard A-pose (display): targets, achieved angles, whether a texture exists."""
+        return FileResponse(_standard(scan_id) / "standard.json", media_type="application/json")
+
+    @r.get("/{scan_id}/avatar_apose_colour.ply")
+    def avatar_apose_colour(scan_id: str):
+        return FileResponse(_standard(scan_id) / "avatar_apose_colour.ply", media_type="application/octet-stream")
+
+    @r.get("/{scan_id}/avatar_apose_textured.glb")
+    def avatar_apose_textured(scan_id: str):
+        d = _standard(scan_id)
+        if not (d / "avatar_apose_textured.glb").is_file():
+            raise HTTPException(409, "no scan texture for this fit")
+        return FileResponse(d / "avatar_apose_textured.glb", media_type="model/gltf-binary")
+
+    @r.get("/{scan_id}/display.json")
+    def display(scan_id: str):
+        """Body part per avatar vertex (as for segment volumes) and colour coverage, display only."""
+        return FileResponse(_display(scan_id) / "display.json", media_type="application/json")
 
     @r.get("/{scan_id}/report/{name}/report.html")
     def report_html(scan_id: str, name: str):

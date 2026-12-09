@@ -37,6 +37,14 @@ export const api = {
   scans: () => get("/api/scans"),
   scan: (id) => get(`/api/scans/${enc(id)}`),
   avatarUrl: (id) => `/api/scans/${enc(id)}/avatar.ply`,
+  avatarColourUrl: (id) => `/api/scans/${enc(id)}/avatar_colour.ply`,
+  display: (id) => get(`/api/scans/${enc(id)}/display.json`),
+  avatarTexturedUrl: (id) => `/api/scans/${enc(id)}/avatar_textured.glb`,
+  texture: (id) => get(`/api/scans/${enc(id)}/texture.json`),
+  // the fitted body in one standard A-pose (display): same vertices order, colours and texture
+  standard: (id) => get(`/api/scans/${enc(id)}/standard.json`),
+  avatarAposeColourUrl: (id) => `/api/scans/${enc(id)}/avatar_apose_colour.ply`,
+  avatarAposeTexturedUrl: (id) => `/api/scans/${enc(id)}/avatar_apose_textured.glb`,
   reportUrl: (id, name) => `/api/scans/${enc(id)}/report/${name}/report.html`,
   makeReport: (id, body) => send("POST", `/api/scans/${enc(id)}/report`, body),
 

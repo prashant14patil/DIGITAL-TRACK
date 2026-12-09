@@ -50,6 +50,9 @@ class KeyframeParams:
     loop_stride: int = 3
     loop_min_inliers: int = 50
     loop_start_max_deg: float = 90.0  # late frames are tried against every start frame tracked below this angle
+    loop_agree_deg: float = 30.0  # loops whose closure errors span at most this are trusted if all were pruned
+    bin_phase: float = 0.0  # angle bins start at bin_phase * bin width (0 <= phase < 1): ensemble members (ensemble.py)
+    #                         use different phases to get different, equally valid keyframe sets
 
 
 def _centre(a: np.ndarray, frac: float) -> np.ndarray:
@@ -216,19 +219,33 @@ def coarse_turn_angles(clouds: list[PartialCloud], p: KeyframeParams | None = No
     if loops:
         ids = [i for i in range(n) if good[i]]
         node = {i: k for k, i in enumerate(ids)}
-        pg = reg.PoseGraph()
-        for i in ids:
-            pg.nodes.append(reg.PoseGraphNode(poses[i]))
-        for i, j, t, info in odo_edges:
-            pg.edges.append(reg.PoseGraphEdge(node[i], node[j], t, info, uncertain=False))  # t: i -> j
-        for lp in loops:
-            pg.edges.append(reg.PoseGraphEdge(node[lp["source"]], node[lp["target"]], lp["T"],
-                                              lp["info"], uncertain=True))
-        reg.global_optimization(pg, reg.GlobalOptimizationLevenbergMarquardt(),
-                                reg.GlobalOptimizationConvergenceCriteria(),
-                                reg.GlobalOptimizationOption(max_correspondence_distance=2 * p.track_voxel_m,
-                                                             edge_prune_threshold=0.25, reference_node=0))
-        kept = sum(1 for e in pg.edges if e.uncertain)
+        chained_poses = {i: poses[i].copy() for i in ids}
+
+        def optimise(loops_uncertain: bool):
+            pg = reg.PoseGraph()
+            for i in ids:
+                pg.nodes.append(reg.PoseGraphNode(chained_poses[i]))
+            for i, j, t, info in odo_edges:
+                pg.edges.append(reg.PoseGraphEdge(node[i], node[j], t, info, uncertain=False))  # t: i -> j
+            for lp in loops:
+                pg.edges.append(reg.PoseGraphEdge(node[lp["source"]], node[lp["target"]], lp["T"],
+                                                  lp["info"], uncertain=loops_uncertain))
+            reg.global_optimization(pg, reg.GlobalOptimizationLevenbergMarquardt(),
+                                    reg.GlobalOptimizationConvergenceCriteria(),
+                                    reg.GlobalOptimizationOption(max_correspondence_distance=2 * p.track_voxel_m,
+                                                                 edge_prune_threshold=0.25, reference_node=0))
+            return pg, (sum(1 for e in pg.edges if e.uncertain) if loops_uncertain else len(loops))
+
+        pg, kept = optimise(True)
+        errs = [lp["closure_error_deg"] for lp in loops]
+        loop_mode = "uncertain (Open3D line process may prune)"
+        # A large drift makes the line process prune every loop edge although the loops agree with each other
+        # (2026-12-08: 85 deg drift, 15 loops between -75 and -98 deg, all pruned, turn read as 445 deg, stage 5
+        # failed). Loops that agree are not false matches: use them as certain edges.
+        if kept == 0 and len(loops) >= 2 and max(errs) - min(errs) <= p.loop_agree_deg:
+            pg, kept = optimise(False)
+            loop_mode = (f"certain (every uncertain loop edge was pruned; the {len(loops)} loops agree within "
+                         f"{max(errs) - min(errs):.1f} deg <= {p.loop_agree_deg})")
         for i in ids:
             new = np.asarray(pg.nodes[node[i]].pose).copy()
             d = (-yaw_deg(new) - ang[i] + 180.0) % 360.0 - 180.0  # unwrap against the chained angle
@@ -236,8 +253,9 @@ def coarse_turn_angles(clouds: list[PartialCloud], p: KeyframeParams | None = No
             poses[i] = new
         resid = [_angle(np.linalg.inv(poses[lp["target"]]) @ poses[lp["source"]] @ np.linalg.inv(lp["T"]))
                  for lp in loops]
-        rep.update({"loop_edges_kept": int(kept), "loop_residual_deg_max": round(float(max(resid)), 2),
-                    "drift_corrected_deg": round(float(np.median([lp["closure_error_deg"] for lp in loops])), 2)})
+        rep.update({"loop_edges_kept": int(kept), "loop_mode": loop_mode,
+                    "loop_residual_deg_max": round(float(max(resid)), 2),
+                    "drift_corrected_deg": round(float(np.median(errs)), 2)})
     else:
         rep["warning"] = "no loop closure: angles are chained only (drift not corrected)"
     rep["coarse_total_deg"] = round(float(ang[good][-1]), 1)
@@ -258,6 +276,11 @@ def select_keyframes_by_angle(views: list[RGBDView], idx: list[int], angles: np.
     sign = 1.0 if total >= 0 else -1.0
     a = np.where(ok, angles * sign, np.nan)
     width = 360.0 / p.n_keyframes
+    off = (p.bin_phase % 1.0) * width
+    if off > 0:  # bins cover [off, off + 360): use the overshoot past 360 if tracked, else wrap the first frames
+        if float(np.nanmax(a)) < off + 360.0 - 1e-9:
+            a = np.where(a < off, a + 360.0, a)
+        a = a - off
     span = min(float(np.nanmax(a)), 360.0)
     nb = int(np.ceil(span / width - 1e-9))
     members = [[] for _ in range(nb)]
@@ -271,6 +294,6 @@ def select_keyframes_by_angle(views: list[RGBDView], idx: list[int], angles: np.
     rep = {"params": asdict(p), "spacing": "angle", "window_s": [round(lo, 3), round(hi, 3)],
            "frames_tracked": len(idx), "coarse_turn_deg": round(abs(total), 1), "bin_width_deg": round(width, 2),
            "bins_spanned": nb, "keyframes": len(chosen), "empty_bins": empty, "uses_rgb_sharpness": use_sharp,
-           "tracking": track_report or {}, "bins": rows,
+           "bin_offset_deg": round(off, 3), "tracking": track_report or {}, "bins": rows,
            "note": "coarse angles only choose frames; final angles come from stage 5"}
     return chosen, rep

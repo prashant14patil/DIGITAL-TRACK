@@ -81,9 +81,16 @@ def run_stray(recording: str | Path, out_root: str | Path, *, empty_scene: str |
     p = params or RunParams()
     root = Path(recording)
     t_start = time.time()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run_dir = Path(out_root) / f"run_{stamp}"
-    (run_dir / "keyframes").mkdir(parents=True, exist_ok=False)
+    for _ in range(30):  # parallel runs (ensemble members) started in the same second take the next free second
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        run_dir = Path(out_root) / f"run_{stamp}"
+        try:
+            (run_dir / "keyframes").mkdir(parents=True, exist_ok=False)
+            break
+        except FileExistsError:
+            time.sleep(1.05)
+    else:
+        raise PipelineError(f"no free run folder name under {out_root}")
     log: dict = {
         "pipeline": PIPELINE_VERSION, "command": argv or sys.argv, "started_utc": stamp,
         "versions": {"python": platform.python_version(), "numpy": np.__version__, "open3d": o3d.__version__},
@@ -269,6 +276,7 @@ def run_fit(run_dir: str | Path, *, params=None, argv: list[str] | None = None, 
         np.savez_compressed(out / "fit_state.npz", vertices=res["vertices"], faces=res["faces"],
                             bone_names=np.array(names), bone_heads=np.array([res["bones"][b] for b in names]),
                             bone_heads_rest=np.array([res["bones_rest"][b] for b in names]),
+                            group_bone_heads=res["group_bones"],  # (G, B, 3), same bone order as bone_names
                             residual_points=res["residual_points"])
         log["stage_7_measurements"] = "measurements.json"
         log["status"] = "done"
@@ -286,12 +294,17 @@ def run_fit(run_dir: str | Path, *, params=None, argv: list[str] | None = None, 
 def measure_fit(fit_dir: str | Path) -> dict:
     """Stage 7 on a saved fit (fit_state.npz) -> measurements.json. Re-runnable when a definition changes."""
     from .fit import BASE_BONES, load_model
-    from .measure import girths, posture, segment_volumes, vertex_parts
+    from .measure import girths, pose_check, posture, segment_volumes, vertex_parts
     fit_dir = Path(fit_dir)
     st = np.load(fit_dir / "fit_state.npz")
     bones = {str(n): h for n, h in zip(st["bone_names"], st["bone_heads"])}
     m = girths(st["vertices"], st["faces"], bones, st["residual_points"])
-    m["volumes"] = segment_volumes(st["vertices"].astype(np.float64), st["faces"], vertex_parts(load_model()))
+    parts = vertex_parts(load_model())
+    m["volumes"] = segment_volumes(st["vertices"].astype(np.float64), st["faces"], parts)
+    groups = ([{str(n): h for n, h in zip(st["bone_names"], gb)} for gb in st["group_bone_heads"]]
+              if "group_bone_heads" in st.files else None)  # fits before 2026-12-09: base pose only
+    m["pose_check"] = pose_check(bones, st["vertices"].astype(np.float64), parts,
+                                 {g: v.get("height_m") for g, v in m["girths"].items()}, group_bones=groups)
     fit_log = (json.loads((fit_dir / "fit_log.json").read_text(encoding="utf-8"))
                if (fit_dir / "fit_log.json").is_file() else {})
     free = tuple(fit_log.get("stage_6_fit", {}).get("pose_bones", BASE_BONES))  # fits before 0.3: BASE_BONES
@@ -365,12 +378,15 @@ def add_quality_flags(m: dict, run_log: dict, fit_log: dict | None) -> None:
         if g.get("value_m") is None:
             flags.append("not computed")
         g["flags"] = flags
+    pose =(m.get("pose_check") or {}).get("effects", {})  # not A-pose: only the measurements it affects
+    for name, g in m["girths"].items():
+        flags = g["flags"] = g["flags"] + [f"pose: {f}" for f in pose.get(name, [])]
         g["reliability"] = "ok" if len(flags) == 1 else "not reliable"  # the scale flag alone still allows ok
     if "volumes" in m:
-        m["volumes"]["flags"] = list(scan_flags)
-        m["volumes"]["reliability"] = "ok" if len(scan_flags) == 1 else "not reliable"
+        m["volumes"]["flags"] = list(scan_flags) + [f"pose: {f}" for f in pose.get("volumes", [])]
+        m["volumes"]["reliability"] = "ok" if len(m["volumes"]["flags"]) == 1 else "not reliable"
     if "posture" in m:  # angles do not depend on scale; a front/back or left/right swap flips their signs
-        pf = [f for f in scan_flags if not f.startswith("scale")]
+        pf = [f for f in scan_flags if not f.startswith("scale")] + [f"pose: {f}" for f in pose.get("posture", [])]
         m["posture"]["flags"] = pf
         m["posture"]["reliability"] = "ok" if not pf else "not reliable"
     m["quality_thresholds"] = {**th, "status": "provisional, from two real recordings; not validated"}

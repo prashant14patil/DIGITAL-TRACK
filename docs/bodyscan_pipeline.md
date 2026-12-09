@@ -282,3 +282,179 @@ not make it repeatable. On this recording the first plane had 29813 vs 29873 inl
   repeat *capture* tests this sensitivity. It is still needed, and reprocessing is not a substitute.
 - Results made before 2026-12-08 are one draw each. The repeatability figures quoted earlier compared runs that
   could differ for this reason alone.
+
+## Processing spread and fit 0.7 (2026-12-08)
+
+**Method:** one recording (`ba10116ca4`) processed repeatedly. Each run changes only the floor-RANSAC seed: the floor
+tilt moves by about 0.02°, a change that is equally valid every time. The spread of the results is the uncertainty
+the processing adds on its own, before any capture-to-capture difference.
+
+**What varies:** the floor change alters which 36 of the 610 frames become keyframes. Other seeds share only 3 to
+20 keyframes with seed 0. The person sways and moves their arms during the turn, so each keyframe set gives a
+slightly different body cloud.
+
+**Why the girths spread:** the fit treated every scan point as body surface, with a Huber loss that is linear
+beyond 1 cm. Stray points (doubled surfaces, background) therefore pulled the surface outwards with constant force.
+A messier cloud gave a larger body: the run with the highest residual had waist 100 cm and 89 L.
+
+**Synthetic check:** a known Anny body, with a doubled surface (1 to 3 cm outward on 40 % of half the views) and 3 %
+stray points. The fit-0.6 errors were waist +17 mm, chest +15 mm and volume +2.5 L.
+
+Same 7 stage-5 runs (5 with 36 keyframes, 2 with 72), fit only:
+
+| fit | waist SD | hip SD | chest SD | volume SD | clean synthetic within 10 mm |
+|---|---|---|---|---|---|
+| 0.6 (no trimming) | 3.9 cm | 4.0 cm | 2.7 cm | 6.1 L | yes |
+| trimming at 3 cm from the start | 2.0 | 2.0 | 1.4 | 2.5 L | **no** (chest -14 mm) |
+| trimming at 3 cm from 40 % of iterations | 4.1 | 4.1 | 2.5 | 5.5 L | yes |
+| trimming at 3 cm from 15 % | 3.0 | 2.7 | 2.0 | 3.4 L | yes |
+| **0.7: trim distance 10 cm shrinking to 3 cm by 40 %** | **2.9** | **2.6** | **1.8** | **3.1 L** | yes |
+
+Other findings from these runs:
+- **More keyframes did not help.** With 72 keyframes, 4 runs under fit 0.6 gave waist SD 4.5 cm and volume SD 7.3 L,
+  although the doubled-surface P95 fell from 22 to 15 mm.
+- **1 run in 6 (36 keyframes) failed stage 5.** Stage-2 tracking over-counted the turn (445°), and no loop closure
+  was accepted (closure errors about 60°). The run was rejected with a failed check, not reported with wrong
+  numbers.
+- **The processing spread (girth SD 2-3 cm) is as large as the published ±3 cm limits of agreement.** Until it is
+  reduced, one scan's girths are indicative only.
+
+Next options, in order of cost:
+1. Process each scan 3 to 5 times with different keyframe sets, and report the median plus the spread.
+2. Absorb the sway in the fit, as the plan describes: shape shared across frames, small per-frame pose.
+
+## Median of K processing runs (`ensemble.py`, `dt scan-run`, web default), 2026-12-09
+
+**What it does:** each scan is processed K times (default 3, in parallel processes). Member j shifts the stage-2
+angle bins by j/K of a bin (`KeyframeParams.bin_phase`), which gives a different, equally valid keyframe set
+deterministically, with no random seeds.
+
+**What is reported:**
+- every girth, volume, the fitted height and every posture indicator is the median over the members, with min,
+  max and range;
+- a range above the provisional `SPREAD_LIMITS` (girth 2 cm, volume 2 L, height 1.5 cm, posture 3° / 1.5 cm)
+  adds a flag and marks the value not reliable;
+- the body shown is the member closest to the medians;
+- `ensemble.json` sits in that member's fit folder, and the other members get `ensemble_member.json` (hidden in the
+  web list);
+- `reported_measurements()` is the one reader used by the API, the report and `dt scan-validate`.
+
+First real run (`ba10116ca4`, K=3, fit 0.7, 391 s wall on the dev laptop, all 3 members passed stage 5):
+
+| | median | range |
+|---|---|---|
+| waist | 91.0 cm | 2.3 cm (flagged) |
+| hip | 103.5 cm | 1.9 cm |
+| chest | 99.1 cm | 0.5 cm |
+| volume | 73.6 L | 2.9 L (flagged) |
+| fitted height | 172.6 cm | 1.0 cm |
+
+The range is a processing uncertainty only. Capture-to-capture and tape agreement are still unmeasured.
+
+## Stage-2 loop closure with large drift (2026-12-09)
+
+**Failure:** 1 of 6 processing runs of `ba10116ca4` failed stage 5 (no loop closure). Chained turn tracking had
+drifted 85°. The 15 loop edges measured the drift consistently (closure errors -75° to -98°), but Open3D's line
+process pruned every one of them as an outlier ("uncertain" edges). The turn was therefore read as 445°, so the
+keyframe bins did not end back at the start.
+
+Runs with 23° and 60° drift kept all 15 edges.
+
+**Fix (`keyframes.coarse_turn_angles`):** if every uncertain loop edge is pruned and the loops agree with each other
+(closure errors within `loop_agree_deg` = 30°), the pose graph is re-optimised with them as certain edges. The run
+log records `loop_mode`.
+
+**Check:**
+- the failed run now passes: turn 359.8°, waist / hip / chest 91.6 / 103.3 / 97.8 cm;
+- a run where the fallback does not trigger gives identical stages 2-5.
+
+**Limit:** loops that disagree (possible false matches) are still not trusted, and such a scan still fails stage 5.
+
+## A-pose check (`measure.pose_check`, 2026-12-09)
+
+The protocol needs an A-pose, and a scan out of A-pose is not as accurate. Stage 7 now measures the pose of the
+fitted body and marks only the measurements each pose error affects as not reliable (`measurements.json`
+`pose_check`; flags start with `pose:`). Definitions `bodyscan-apose-0.1`; limits PROVISIONAL (capture protocol, not
+yet tied to measured girth error):
+
+| check | how | limit | affects |
+|---|---|---|---|
+| arm out from the body | upper arm (shoulder to elbow joint) from vertical, frontal plane | 20-50 deg | < 20: chest, waist, volumes; > 50: chest |
+| arm forward / back | same, sagittal plane | within +-20 deg | chest, waist, hip (arm hides the torso from some views) |
+| left/right difference | difference of the two arm angles | <= 15 deg | posture (shoulder height, trunk lean) |
+| arm gap to the body | fitted arm vertices within +-3 cm of the waist / hip height to the trunk (and legs at the hip) | >= 30 mm (= fit trim distance) | that girth |
+| feet apart | ankle joints, horizontal | 15-45 cm | < 15: volumes (thighs touch); > 45: hip |
+
+- **Arm angles come from the per-group skeletons.** The fit gives each group of views its own arm rotation, so the
+  base pose holds only part of the arm pose (on the synthetic test the base pose was 4-5 deg off in arm angle and 7-9
+  deg off in swing). Fits from 2026-12-09 save `group_bone_heads` in fit_state.npz; the check uses the median over
+  groups and reports the range over groups. Older fits fall back to the base pose (`arm_source` says which).
+  Synthetic test (`test_fit_recovers_known_posture`, two runs): arm angle within 1.1 deg, swing within 2.0 deg of
+  the truth; feet apart within 0.1 cm.
+- **No chest clearance.** The chest slice is just under the armpit, where the arm meets the torso in any pose: 8 mm
+  on Anny's own A-pose. The chest is only measured where the arms are separate loops.
+- **Elbow bend is not checked.** Anny's rest pose already bends the elbow 42 deg between these joints, and the
+  fitted bends (25-45 deg) are mostly that.
+- Anny's own rest A-pose passes every check (arms 42 deg, swing 2 deg, feet 37 cm).
+- The check runs on the representative ensemble member; the web list shows an A-pose column, the scan page a panel
+  with the advice ("Lower the left arm to 20-50 deg..."), and the HTML report a "Capture pose" section.
+
+## Standard A-pose avatar (`standard_pose.py`, 2026-12-09, display)
+
+The avatar is shown in one standard A-pose whatever pose the person stood in. The fit separates SHAPE (6 Anny
+phenotypes + scale) from POSE, so the fitted shape is re-evaluated with a fixed pose: arms 30 deg out, no swing,
+both sides equal, feet 25 cm apart, spine/neck/pelvis/knees neutral, facing -y, soles on the floor
+(`STANDARD`, `bodyscan-standard-apose-0.1`). Arm and leg rotations are solved per body (Adam, ~4 s) to hit the
+targets exactly (achieved 30.0/30.0 deg, swing 0.0, feet 25.0 cm on ba10116ca4).
+
+- Shape kept: the zero-pose skeleton rebuilt from fit_log.json phenotypes/scale matches the fit's stored rest
+  skeleton within 0.07 mm (ba10116ca4); test `test_standard_body_keeps_shape_and_hits_pose`.
+- Files per fit folder: `avatar_apose_colour.ply`, `avatar_apose_textured.glb` (same vertex order, colours, texture
+  and part labels as the scanned-pose avatars; only positions change), `standard.json`. Made by the web runner and
+  `dt scan-run`, else on first open (one bake at a time, `_BAKE_LOCK`). The viewer defaults to "Standard A-pose"
+  and offers "Pose as scanned".
+- **Measurements stay on the scanned-pose fit.** Tested on 68 fits (girths + total volume on both bodies, grouped by
+  recording and fit version): the standard pose did not make values steadier, e.g. ba10116ca4 fit 0.7 (n=29) SD
+  waist/hip/chest/volume 3.08/3.03/1.75 cm/3.70 L scanned vs 3.15/2.76/1.83/3.72 standard; fit 0.6 (n=13)
+  3.34/3.42/2.32/5.08 vs 3.37/3.16/2.60/5.28. The spread is in the fitted shape, not the pose. Re-posing moves the
+  values a little (chest -0.1 to -1.1 cm, volume up to -0.75 L, from skinning), and the scanned pose is the one the
+  scan surface constrained. So the standard pose is display only; the A-pose check still flags scans out of pose.
+
+## Per-group spine/pelvis freedom: tried, not adopted (2026-12-09)
+
+Question: does sway (the trunk bending differently while the person turns) cause the remaining girth spread? Test:
+`FitParams.group_bones` (default `GROUP_BONES`, arms only; now a parameter, default behaviour unchanged) set to
+B = arms + `spine03`, `neck01` and C = B + `root`, so each of the 9 view groups may bend the trunk on its own.
+ba10116ca4, 6 stage-5 keyframe sets (bin phases 0, 1/6, 1/3, 1/2, 2/3, 5/6, copies of the recording), fit 0.8, one
+fit per set and variant (18 fits, scratchpad script `sway_exp.py`):
+
+| variant | mean waist / hip / chest cm, vol L, height cm | SD | range | residual median mm |
+|---|---|---|---|---|
+| A arms (fit 0.8) | 91.8 / 103.7 / 98.9 / 73.9 / 172.4 | 0.85 / 0.72 / 0.52 / 0.99 / 0.43 | 2.4 / 2.0 / 1.5 / 3.0 / 1.2 | 11.88 |
+| B + spine, neck | 97.8 / 108.8 / 100.8 / 80.5 / 175.1 | 1.11 / 0.67 / 0.78 / 1.10 / 0.77 | 3.2 / 1.8 / 2.4 / 2.9 / 2.2 | 11.27 |
+| C + spine, neck, root | 97.8 / 108.7 / 100.8 / 80.1 / 174.5 | 0.89 / 0.56 / 0.62 / 0.61 / 0.89 | 2.5 / 1.5 / 1.9 / 1.9 / 2.4 | 11.27 |
+
+Result: no steadier girths (waist and chest SD go up, hip and volume a little down, height SD doubles), the residual
+drops only 0.6 mm, and all girths jump by +6.0 / +5.1 / +1.9 cm and volume by +6.6 L. Freeing the trunk per group
+lets each group's trunk lean into its own doubled surface, and the shared shape grows to cover all of them: the fit
+gets looser, not more exact. Kept A. Which absolute level is right can only be decided against the tape.
+Also measured: under fit 0.8 the girth SD over 6 keyframe sets is 0.85 / 0.72 / 0.52 cm, much smaller than the
+2.9 / 2.6 / 1.8 cm of fit 0.7 over varied floor seeds ("Processing spread and fit 0.7"). The two vary different
+things (keyframe phase here, floor seed there; one recording), so this is not yet a like-for-like improvement claim.
+
+## Avatar display (2026-12-09, display only)
+
+Nothing in a report comes from these files; they only make the web avatar look like the scanned person.
+
+- `display.py` (display-0.1): per-vertex colours of the fitted mesh from the coloured fused cloud (median of points
+  within 3 cm whose normal agrees), body part per vertex (same skinning-weight parts as the segment volumes), facing
+  direction from the arm centroids. ba10116ca4 (run_20261209T062305Z): 87.1 % of vertices coloured directly, 10.9 %
+  from neighbours, 2.1 % grey; 7.6 s.
+- `texture.py` (texture-0.1): 2048 x 2048 texture atlas on Anny's own UVs, baked from the full-resolution RGB
+  keyframes. A texel takes a keyframe's colour only if it faces the camera (cos > 0.45), the camera ray reaches it
+  first (raycast, 1 cm), and the LiDAR depth agrees within 4 cm at the pixel and its 3 x 3 neighbours (without the
+  neighbour check, wall colour streaked the body outline). Weight cos^6. Same scan: 69.9 % of texels seen in 36
+  keyframes, rest blended into the per-vertex colours; ~30 s. Limits: one fitted pose for all keyframes (sway blurs
+  detail, e.g. inner legs), loose clothing is colour on the fitted body, not geometry.
+- Web: `BodyAvatar.jsx` (360 deg turn, Front/Side/Back, "As scanned" or "Segment fat" from the BCM categories, timeline
+  over readings, DEMO readings from `demoReadings.js` that are never saved or reported).
